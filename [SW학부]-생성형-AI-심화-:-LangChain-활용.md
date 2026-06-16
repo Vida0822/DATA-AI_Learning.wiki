@@ -64,8 +64,8 @@ LLM 앱의 구성요소(프롬포트•모델•파서•도구)를 표준 부�
 
 +) Lang 시리즈 
 ** DeepAgent: 사용성 굉장히 편함
-** Langchain
-** Langraph: 개발성은 불편함, 자유도 높음 
+** Langchain : 기본 뼈대 
+** Langraph: 자유도 높음, 요즘 Agent 개발에 필수 (Langraph 각 노드가 LangChain 으로 이루어져있음) 
 ** LangSmith(Agent Ops)
 
 ㄴ 보통 Agent 개발 = Langraph 기반 + Langchain 
@@ -82,6 +82,7 @@ LLM 앱의 구성요소(프롬포트•모델•파서•도구)를 표준 부�
 ## PromptTemplate 
 : 자주 쓰는 프롬포트 형식을 활용 ('템플릿화') 
 --> 변수 슬롯을 포함하여 입력 수정 
+=> 같은 프롬포트에 입력만 바뀔 때, 여러 곳에서 재사용 할 때 
 
 #### ChatPromptTemplate 
 = system-human 메세지 + {변수} 슬롯
@@ -92,13 +93,91 @@ LLM 앱의 구성요소(프롬포트•모델•파서•도구)를 표준 부�
 => Agent 만들 때도 매우 중요 
 * human(user) prompt: 사용자가 입력하는 프롬포트 
 
+```python
+from langchain_core.prompts import ChatPromptTemplate
+
+# 역할(system)은 고정, 바뀌는 입력만 {중괄호} 슬롯으로 비워 둔다
+prompt = ChatPromptTemplate.from_messages([
+    ("system", "너는 번역가다. 입력 문장을 {language}로 번역해라."),
+    ("human", "{text}"),
+])
+
+# 슬롯에 값을 채워 메시지를 완성한다 (아직 모델 호출 전 단계)
+prompt.invoke({"text": "좋은 아침입니다", "language": "영어"})
+
+# .partial() — 일부 슬롯을 미리 고정한 새 프롬프트를 만든다
+to_english = prompt.partial(language="영어")
+to_english.invoke({"text": "반갑습니다"})   # language는 '영어'로 이미 고정
+
+```
+
+#### FewShotChatMessagePromptTemplate
+예시를 몇 개 보여 주기
+; 원하는 형식이나 스타일을 **예시 몇 개**로 보여 주면, 모델이 그 패턴을 따라 답합니다. 규칙을 길게 설명하기 어려울 때 특히 유용합니다.
+> shot: 예시 개수 -> zero-shot, 1-shot, 2-shot 
+
+```python 
+from langchain_core.prompts import FewShotChatMessagePromptTemplate
+
+examples = [
+    {"input": "행복", "output": "행복 ↔ 불행"},
+    {"input": "성공", "output": "성공 ↔ 실패"},
+]
+example_prompt = ChatPromptTemplate.from_messages([("human", "{input}"), ("ai", "{output}")])
+few_shot = FewShotChatMessagePromptTemplate(examples=examples, example_prompt=example_prompt)
+
+final_prompt = ChatPromptTemplate.from_messages([
+    ("system", "너는 단어의 반대말을 '단어 ↔ 반대말' 형식으로 답한다."),
+    few_shot,
+    ("human", "{input}"),
+])
+(final_prompt | model).invoke({"input": "사랑"}).content
+```
+--> 잘 안쓰고 ChatPromptTemplate Context에 system prompt로 넣어줌 
+
++) invoke() 
+: 내가 너한테 데이터를 줄 테니까, 네가 맡은 역할을 수행해서 다음 단계로 넘길 수 있는 결과물을 만들어내!
+--> 모든 컴포넌트(Prompt, LLM, OutputParser 등)를 '동일한 방식으로 실행 가능한 체(Runnable)'으로 통일
+```python
+# 레고 블록 조립하듯이 체인을 만듦
+chain = prompt | model | output_parser
+
+# 체인 전체를 실행!
+chain.invoke({"text": "좋은 아침입니다", "language": "영어"})
+```
+이렇게 chain.invoke()를 딱 한 번만 호출하면, LangChain 내부에서는 다음과 같은 연쇄 반응이 일어난다.
+1. 사용자가 입력한 {"text": ...} 딕셔너리가 prompt.invoke()로 들어감.
+2. 프롬프트가 완성된 메시지를 생성해서 model.invoke()로 넘겨줌.
+3. 모델이 생성한 AI 답변 Raw 데이터가 output_parser.invoke()로 들어가서 깔끔한 텍스트로 가공됨.
 
 
+## Model 
+모델도 부품, 한 줄로 호출 가능하다
+
+#### Temperature
+: 답의 다양성을 정한다 (0 : 일관 --> high : 자유로움 --> 확률 분포가 점차 균일해짐)
+
+```python
+# temperature 0 vs 1.3 — 같은 질문에 답이 얼마나 달라지나
+cold = ChatOpenAI(model="gpt-4o-mini", temperature=0)
+hot = ChatOpenAI(model="gpt-4o-mini", temperature=1.3)
+q = "가을을 한 문장으로 표현해줘."
+print("[0.0]", cold.invoke(q).content)
+print("[1.3]", hot.invoke(q).content)
+
+[0.0] 가을은 나뭇잎이 황금빛으로 물들고, 서늘한 바람이 불어오는 따스한 추억의 계절이다.
+[1.3] 가을은 오색 단풍이 우아하게 나뭇잎을 물들이고, 서늘한 바람이 감성을 자극하며 수확의 기쁨이 가득한 계절이다.
+```
 
 
+## OutputParser
+: 모델 출력은 문자열이나, 그대로 쓰려면 json.loads로 직접 파싱하고 오류까지 처리해야 한다.
+> 직접 파싱 : text -> json.loads (try/except)
+> LangChain  : 체인 끝에 | Parser 
 
-
-
+* StrOutputParser : AI Message에서 순수 문자열만 꺼낸다.
+* JsonOutputParser : JSON 형태 출력을 dict 로 바로 변환한다.
+* model.with_structured_output(Review) : Pydantic 모델 객체로 직접 받는다.
 
 
 
