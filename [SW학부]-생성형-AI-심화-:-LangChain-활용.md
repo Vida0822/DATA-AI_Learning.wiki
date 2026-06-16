@@ -63,10 +63,10 @@ LLM 앱의 구성요소(프롬포트•모델•파서•도구)를 표준 부�
 2. LLM App을 더 쉽게 만들기 위해 
 
 +) Lang 시리즈 
-** DeepAgent: 사용성 굉장히 편함
-** Langchain : 기본 뼈대 
-** Langraph: 자유도 높음, 요즘 Agent 개발에 필수 (Langraph 각 노드가 LangChain 으로 이루어져있음) 
-** LangSmith(Agent Ops)
+* DeepAgent: 사용성 굉장히 편함
+* Langchain : 기본 뼈대 
+* Langraph: 자유도 높음, 요즘 Agent 개발에 필수 (Langraph 각 노드가 LangChain 으로 이루어져있음) 
+* LangSmith(Agent Ops)
 
 ㄴ 보통 Agent 개발 = Langraph 기반 + Langchain 
 ㄴ But 속도에 문제가 있다면, SDK를 쓸 수 밖에 없는 상황이 올 수도 있다. (자유도는 가장 높음) 
@@ -192,9 +192,13 @@ structured_chain = info_prompt | model.with_structured_output(Person)
 person = structured_chain.invoke({"text": "안녕하세요, 저는 김민수이고 데이터 분석가로 일합니다."})
 print(person)
 print("이름만 꺼내기:", person.name)
-```
 
-** Parser로 분리: PydanticOutputParser
+"""
+name='김민수' job='데이터 분석가'
+이름만 꺼내기: 김민수
+"""
+```
+* Parser로 분리: PydanticOutputParser
 ```python
 from langchain_core.output_parsers import PydanticOutputParser
 
@@ -207,6 +211,10 @@ pyd_prompt = ChatPromptTemplate.from_messages([
 
 chain = pyd_prompt | model | parser
 chain.invoke({"text": "저는 박지수이고 디자이너입니다."})
+
+"""
+Person(name='박지수', job='디자이너')
+"""
 ```
 
 > 단순 텍스트면 충분 → StrOutputParser
@@ -227,15 +235,73 @@ chain.invoke({"text": "저는 박지수이고 디자이너입니다."})
 #### Chain 입력 방법 
 * 문자열: 단일 입력
 * dict : 슬롯 여럿 
-* Passthrough : 입력 그대로 전달 
-* .assign(...) : 기존 유지 + 새 키 추가
-* Parallel/dict : 여러 소스로 동시 구성
-* Lambda : 함수로 가공해 넣기 
+* RunnablePassthrough : 입력 그대로 전달 
+** assign(...) : 기존 유지 + 새 키 추가
+```python
+from langchain_core.runnables import RunnablePassthrough
+
+# 입력(dict)을 그대로 유지하면서 새 키(length)를 추가한다
+add_len = RunnablePassthrough.assign(length=lambda x: len(x["text"]))
+add_len.invoke({"text": "안녕하세요"})
+
+# {'text': '안녕하세요', 'length': 5}
+```
+
+* RunnableParallel : 여러 소스로 동시 구성
+```python
+from langchain_core.runnables import RunnableParallel
+
+summary_prompt = ChatPromptTemplate.from_messages([
+    ("system", "너는 한 줄 요약가다. 핵심만 한 문장으로 요약해라."),
+    ("human", "{text}"),
+])
+
+summary = summary_prompt | model | StrOutputParser()
+keywords = (ChatPromptTemplate.from_messages([("human", "다음에서 키워드 3개만 콤마로: {text}")])
+            | model | StrOutputParser())
+
+# 두 체인을 동시에 실행해 결과를 dict로 합친다
+both = RunnableParallel(summary=summary, keywords=keywords)
+both.invoke({"text": "LangChain은 부품을 표준화해 LLM 앱을 쉽게 만들게 해 준다."})
+
+# 두 체인을 동시에 실행해 결과를 dict로 합친다
+both2 = RunnableParallel(요약=summary, 키워드=keywords)
+both2.invoke({"text": "LangChain은 부품을 표준화해 LLM 앱을 쉽게 만들게 해 준다."})
+
+"""
+{'요약': 'LangChain은 LLM 앱 개발을 용이하게 하는 부품 표준화 도구이다.',
+ '키워드': 'LangChain, 부품, LLM 앱'}
+"""
+```
+* RunnableLambda : 함수로 가공해 넣기 
+```python
+from langchain_core.runnables import RunnableLambda
+
+summary_prompt = ChatPromptTemplate.from_messages([
+    ("system", "너는 한 줄 요약가다. 핵심만 한 문장으로 요약해라."),
+    ("human", "{text}"),
+])
+
+summary = summary_prompt | model | StrOutputParser()
+
+# 평범한 함수를 체인 부품으로 끼운다
+annotate = RunnableLambda(lambda s: f"[{len(s)}자] {s}")
+(summary | annotate).invoke({"text": "오늘은 날씨가 맑고 따뜻합니다."})
+
+""" 
+[17자] 오늘은 맑고 따뜻한 날씨입니다.
+"""
+```
+
++) 'Runnable' : Chain의 한 부품으로 포함할 수 있음
+ 
 
 
-
-
-
+#### Chain 신뢰도
+* .with_retry
+일시 오류 시 자동 재시도
+* .with_fallbacks
+실패하면 대체 부품으로
 
 
 
