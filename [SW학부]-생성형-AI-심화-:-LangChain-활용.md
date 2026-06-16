@@ -150,6 +150,7 @@ chain.invoke({"text": "좋은 아침입니다", "language": "영어"})
 2. 프롬프트가 완성된 메시지를 생성해서 model.invoke()로 넘겨줌.
 3. 모델이 생성한 AI 답변 Raw 데이터가 output_parser.invoke()로 들어가서 깔끔한 텍스트로 가공됨.
 
+<br> <br> 
 
 ## Model 
 모델도 부품, 한 줄로 호출 가능하다
@@ -222,7 +223,7 @@ Person(name='박지수', job='디자이너')
 > 타입까지 보장된 객체(가장 권장) → with_structured_output
 > 지시문을 직접 넣어 객체로 파싱 → PydanticOutputParser
 
-<br> 
+<br> <br>
 
 ## Chain 
 #### Chain 실행 방법 
@@ -302,6 +303,62 @@ annotate = RunnableLambda(lambda s: f"[{len(s)}자] {s}")
 일시 오류 시 자동 재시도
 * .with_fallbacks
 실패하면 대체 부품으로
+
+<br> <br> 
+
+## Memory (대화 기억) 
+체인은 매 호출이 독립적
+: 체인과 모델은 상태를 저장하지 않는다 
+<-> Stateless (vs Statefull : State Storage O) 
+=> '기억'을 위해서는 이전 대화를 입력에 함께 전달 ('Context') 
+
+ㄴ HOW?  MessagesPlaceholder (이력 슬롯) 에 메세지를 쌓아넣는다 
+```python
+from langchain_core.prompts import MessagesPlaceholder
+
+prompt = ChatPromptTemplate.from_messages([
+("system", "너는 친절한 비서야"),
+MessagesPlaceholder("history"), # 이력 슬롯
+("human", "{input}"),
+])
+
+# 실행 시 슬롯에 이력이 펼쳐진다
+prompt.invoke({"input": "내 이름은?",
+"history": history.messages})
+# → system + (이력 전체) + human
+```
+
+* 수동: 이력을 직접 넣기 
+```python
+from langchain_core.chat_history import (
+InMemoryChatMessageHistory)
+
+history = InMemoryChatMessageHistory()
+history.add_user_message("내 이름은 Kim") 
+
+# 프롬프트의 history 슬롯에 직접 전달
+chain.invoke({"input": "내 이름은?",
+"history": history.messages}
+```
+
+* 자동: RunnableWithMessageHistory 
+```python
+from langchain_core.runnables.history import (
+RunnableWithMessageHistory)
+
+chat = RunnableWithMessageHistory(
+chain, get_session_history,
+history_messages_key="history")
+
+chat.invoke({"input": "내 이름은 Kim"},
+{"configurable": {"session_id": "a"}})
+```
+
+
+
+ 
+
+
 
 
 
