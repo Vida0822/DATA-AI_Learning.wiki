@@ -354,13 +354,90 @@ chat.invoke({"input": "내 이름은 Kim"},
 {"configurable": {"session_id": "a"}})
 ```
 
++) 응용 
+```python
+from langchain_core.prompts import MessagesPlaceholder
+from langchain_core.chat_history import InMemoryChatMessageHistory
+from langchain_core.runnables.history import RunnableWithMessageHistory
+
+# 이력 슬롯(history)이 있는 프롬프트
+chat_prompt = ChatPromptTemplate.from_messages([
+    ("system", "너는 친절한 비서다."),
+    MessagesPlaceholder("history"),
+    ("human", "{input}"),
+])
+chat_chain = chat_prompt | model | StrOutputParser()
 
 
- 
+#session_id = 카톡방들을 저장하는 저장소
+# session_id별 이력 저장소
+store = {}
+def get_session_history(session_id):
+    if session_id not in store:
+        store[session_id] = InMemoryChatMessageHistory() #카톡방 자체
+    return store[session_id]
+
+# 체인을 감싸면 이력이 자동으로 쌓이고 들어간다
+chat = RunnableWithMessageHistory(
+    chat_chain,
+    get_session_history,
+    input_messages_key="input",
+    history_messages_key="history",
+)
+
+chat.invoke({"input": "안녕"}, config={"configurable": {"session_id": "방1"}})
+```
+<br> <br>
+
+## Tools (도구 연결) 
+* LLM : 최신 정보 조회, 계산, 외부 시스템 호출을 스스로 하지 못한다. 
+
+--> Prompt에 tool, skill 목록 다 같이 전달 
+
+1. @tool로 도구 정의 
+```python
+from langchain.tools import tool
+
+@tool
+def multiply(a: int, b: int) -> int:
+    """두 정수 a와 b를 곱한다."""
+    return a * b
+
+```
+* docstring(도구 설명) : LLM이 읽어 도구를 파악하므로 가장 중요 
+
+※ 도구가 많아지면 LLM이 기억을 못함 (권장 20~25개) 
+--> 해결 방법: Multi-Agent  (Context Engineering) 
 
 
 
+2. bind_tools로 모델 연결
+```python
+# 모델에 도구 연결 → 모델은 '어떤 도구를 어떤 인자로' 부를지만 정한다
+model_with_tools = model.bind_tools([multiply])
+resp = model_with_tools.invoke("12 곱하기 7은 얼마야?")
+resp.tool_calls
+```
+> tabily: https://www.tavily.com/
 
 
+3. 도구를 실행 
+LLM은 '어떤 도구를 부를지(tool_calls)' 만 정함 (모델이 도구 선택).
+실제로 답을 얻으려면 1) 우리가 직접 코드를 실행하거나, 2) Agent 가 실행시켜줘야 함 
+
+```python
+from langchain_core.messages import ToolMessage
+
+messages = [HumanMessage("12 곱하기 7은 얼마야?")]
+ai = model_with_tools.invoke(messages)        # ① 모델이 도구 선택
+messages.append(ai)
+
+for call in ai.tool_calls:                     # ② 우리가 직접 실행
+    result = multiply.invoke(call["args"])
+    messages.append(ToolMessage(content=str(result), tool_call_id=call["id"]))   # ③ 결과 회신
+
+final = model_with_tools.invoke(messages)     # ④ 모델이 최종 답
+print(final.content)
+```
 
  
