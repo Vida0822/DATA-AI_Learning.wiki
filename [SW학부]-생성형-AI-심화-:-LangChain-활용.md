@@ -178,7 +178,59 @@ print("[1.3]", hot.invoke(q).content)
 * StrOutputParser : AI Message에서 순수 문자열만 꺼낸다.
 * JsonOutputParser : JSON 형태 출력을 dict 로 바로 변환한다.
 * model.with_structured_output(Review) : Pydantic 모델 객체로 직접 받는다.
+** model 답변 자체에 with_structured_output()
+```python
+from pydantic import BaseModel
 
+# 받고 싶은 형태를 클래스로 정의 (필드 + 타입)
+class Person(BaseModel): # 상속 
+    name: str  # Python의 type 검사
+    job: str
+
+# with_structured_output → 검증된 Person 객체로 직접 받는다
+structured_chain = info_prompt | model.with_structured_output(Person)
+person = structured_chain.invoke({"text": "안녕하세요, 저는 김민수이고 데이터 분석가로 일합니다."})
+print(person)
+print("이름만 꺼내기:", person.name)
+```
+
+** Parser로 분리: PydanticOutputParser
+```python
+from langchain_core.output_parsers import PydanticOutputParser
+
+parser = PydanticOutputParser(pydantic_object=Person)   # 섹션 3의 Person(name, job) 재사용
+
+pyd_prompt = ChatPromptTemplate.from_messages([
+    ("system", "문장에서 정보를 뽑아라.\n{format_instructions}"),
+    ("human", "{text}"),
+]).partial(format_instructions=parser.get_format_instructions())
+
+chain = pyd_prompt | model | parser
+chain.invoke({"text": "저는 박지수이고 디자이너입니다."})
+```
+
+> 단순 텍스트면 충분 → StrOutputParser
+> 가벼운 dict면 OK → JsonOutputParser
+> 타입까지 보장된 객체(가장 권장) → with_structured_output
+> 지시문을 직접 넣어 객체로 파싱 → PydanticOutputParser
+
+<br> 
+
+## Chain 
+#### Chain 실행 방법 
+* invoke() : 한 건씩
+* batch() : 여러 건 한꺼번에 
+* stream() : 토큰 실시간 
+
+<br> 
+
+#### Chain 입력 방법 
+* 문자열: 단일 입력
+* dict : 슬롯 여럿 
+* Passthrough : 입력 그대로 전달 
+* .assign(...) : 기존 유지 + 새 키 추가
+* Parallel/dict : 여러 소스로 동시 구성
+* Lambda : 함수로 가공해 넣기 
 
 
 
