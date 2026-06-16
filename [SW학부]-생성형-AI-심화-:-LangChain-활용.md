@@ -170,6 +170,7 @@ print("[1.3]", hot.invoke(q).content)
 [1.3] 가을은 오색 단풍이 우아하게 나뭇잎을 물들이고, 서늘한 바람이 감성을 자극하며 수확의 기쁨이 가득한 계절이다.
 ```
 
+<br><br> 
 
 ## OutputParser
 : 모델 출력은 문자열이나, 그대로 쓰려면 json.loads로 직접 파싱하고 오류까지 처리해야 한다.
@@ -391,8 +392,10 @@ chat.invoke({"input": "안녕"}, config={"configurable": {"session_id": "방1"}}
 
 ## Tools (도구 연결) 
 * LLM : 최신 정보 조회, 계산, 외부 시스템 호출을 스스로 하지 못한다. 
-
 --> Prompt에 tool, skill 목록 다 같이 전달 
+
+<img width="849" height="385" alt="image" src="https://github.com/user-attachments/assets/950fa42d-a361-4b2f-b8bf-b1d494d57525" />
+
 
 1. @tool로 도구 정의 
 ```python
@@ -440,4 +443,66 @@ final = model_with_tools.invoke(messages)     # ④ 모델이 최종 답
 print(final.content)
 ```
 
+> toolcall -> toolmessage -> aimessage 
+
+
+<br> <br> 
  
+## 단일 Agent (create_agent) 
+* ReAct Pattern 
+; LLM이 스스로 "생각 → 도구 호출 → 관찰"을 충분해질 때까지 반복한다. 
+(vs Chain: 정해진 순서로만 흐름) 
+--> 무엇을 몇 번 호출할지 미리 정하기 어려울 때 사용
+<img width="440" height="453" alt="image" src="https://github.com/user-attachments/assets/262003b7-32e8-49c5-846a-b99c4bd1ee51" />
+
+=> create_agent: 모델이 스스로 도구를 골라 반복 실행하는 단일 에이전트 생성 
+
+```python
+from langchain.agents import create_agent
+
+# 모델 + 도구 + 행동 규칙(system) → 단일 에이전트
+agent = create_agent(
+    model,
+    tools=[multiply],
+    system_prompt="너는 계산을 도와주는 도우미다. 계산이 필요하면 도구를 써라.",
+)
+
+# 에이전트는 스스로 multiply 도구를 골라 쓴다
+result = agent.invoke({"messages": [{"role": "user", "content": "23 곱하기 19는 얼마야?"}]})
+result["messages"][-1].content
+```
+
+
+* checkpointer: 에이전트에 기억 붙이기 
+-> thread_id별로 대화를 기억
+```python
+from langgraph.checkpoint.memory import InMemorySaver
+
+# 체크포인터를 붙이면 thread_id별로 대화를 기억한다
+mem_agent = create_agent(
+    model,
+    tools=[multiply],
+    system_prompt="너는 계산 도우미다.",
+    checkpointer=InMemorySaver(),
+)
+
+cfg = {"configurable": {"thread_id": "t1"}}
+print(mem_agent.invoke({"messages": [{"role": "user", "content": "5 곱하기 6을 계산해줘."}]}, cfg)["messages"][-1].content)
+print("---")
+print(mem_agent.invoke({"messages": [{"role": "user", "content": "방금 결과에 2를 곱하면?"}]}, cfg)["messages"][-1].content)
+```
+> InMemorySaver() 외에도 SqliteSaver 등 다양하게 존재 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
