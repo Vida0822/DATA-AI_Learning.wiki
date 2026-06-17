@@ -96,6 +96,7 @@ Image(graph.get_graph().draw_mermaid_png())
 4) 메세지 누적: Annotated[list, add_messages] 
 5) 커스텀 : Annotated[list, lambda o, n: keep_latest_n(o, n, 5)] 
 <br> 
+
 ```python
 from typing import Annotated
 from operator import add
@@ -127,10 +128,11 @@ Image(graph.get_graph().draw_mermaid_png())
 <br>
 
 > MessagesState: 메세지를 누적하는 가장 흔한 State (LangGraph가 미리 정의해 둔 표준)
-상속만 하면 messages 필드와 누적 동작이 자동 
-ㄴ 핵심 : 내부적으로 'messages: Annotated[list, add_messages]' 사용 
--> 별도 머지 로직 없이 메시지가 시간순으로 쌓이는 표준 패턴 (
-: 단순 문자열 X, 메시지 객체 (HumanMessage, AIMessage
+
+상속만 하면 messages 필드와 누적 동작이 자동 <br>
+ㄴ 핵심 : 내부적으로 'messages: Annotated[list, add_messages]' 사용 <br>
+-> 별도 머지 로직 없이 메시지가 시간순으로 쌓이는 표준 패턴  <br>
+: 단순 문자열 X, 메시지 객체 (HumanMessage, AIMessage)
 
 ```python
 from langgraph.graph import MessagesState
