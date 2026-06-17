@@ -219,7 +219,115 @@ with open("graph.png", "wb") as f:
     f.write(png_bytes
 ```
 
-## 분기 
+<br><br> 
+
+## 분기•Cycle
+### Conditional Edge : 조건 분기
+State 값을 보고 다음 노드를 동적으로 선택 
+
+> 분기 함수(routing function) : add_conditional_edges(시작노드, 분기함수, {반환값: 노드이름})
+
+
+#### 1) 룰 기반 (코드 분기)
+State 값을 코드 로직으로 검사 
+-> 빠르고 결정적이며 비용 X 
+```python
+class State(TypedDict):
+    score: int
+def route_by_score(state: State):
+    if state["score"] >= 80:
+        return "pass"
+    return "fail"
+builder.add_conditional_edges(
+    "evaluate",
+    route_by_score,
+    {"pass": "celebrate",
+     "fail": "retry"},
+)
+```
+
+#### 2) LLM 기반 
+룰로 정의하기 어려운 경우 LLM이 다음 노드를 결정하게 함 
+-> 자연어•모호한 입력 분류 가능 
+```python
+from pydantic import BaseModel
+from typing import Literal
+class Intent(BaseModel):
+    next: Literal["search", "calc", "chat"]
+router_llm = model.with_structured_output(Intent)  # 정해진 후보 중 하나만 나오도록 출력 형식을 강제
+def route_by_llm(state: State):
+    text = state["messages"][-1].content
+    return router_llm.invoke(f"분류: {text}").next
+builder.add_conditional_edges("classify", route_by_llm,
+    {"search": "search_node",
+     "calc": "calc_node",
+     "chat": "chat_node"}
+```
+
+<br><br>
+
+### Cycle(Loop)
+Edge 가 이전 노드로 되돌아가면 사이클이 생긴다. Conditional Edge 가 언제 빠져나갈지 를 결정한다.
+
+필요 1) 되돌아가는 Edge 
+필요 2) 종료 조건 Conditional Edge 
+
+```python
+class State(TypedDict):
+    draft: str; score: int; iterations: int
+def reviewer_node(state):       # ← 카운터 증가
+    score = score_llm.invoke(state["draft"])
+    return {"score": score,
+            "iterations": state["iterations"] + 1}
+def reviewer_route(state):
+    if state["score"] >= 80 or state["iterations"] >= 3:
+        return "end"            # 80점 또는 3회면 종료
+    return "rewrite"
+builder.add_conditional_edges("reviewer", reviewer_route,
+    {"rewrite": "writer", "end": END})
+# writer  → reviewer  → (다시 writer | END)
+```
+
+### 병렬 
+```python
+# Step 1. State 정의 — 결과를 '누적'해야 하므로 add reducer 사용
+class FanState(TypedDict):
+    topic: str
+    notes: Annotated[list, add]   # 여러 노드의 결과가 합쳐진다
+
+# Step 2. 동시에 실행될 노드 세 개 (각자 다른 관점)
+def pros_node(state): return {"notes": [f"장점 관점: {state['topic']}의 좋은 점"]}
+def cons_node(state): return {"notes": [f"단점 관점: {state['topic']}의 아쉬운 점"]}
+def cost_node(state): return {"notes": [f"비용 관점: {state['topic']}의 비용"]}
+
+# Step 3. 노드 추가 — 노드 이름="pros"/"cons"/"cost", 함수는 *_node
+builder = StateGraph(FanState)
+builder.add_node("pros", pros_node)
+builder.add_node("cons", cons_node)
+builder.add_node("cost", cost_node)
+
+# Step 4. START에서 세 노드로 동시에 분기(fan-out), 모두 END로(join)
+for n in ["pros", "cons", "cost"]:
+    builder.add_edge(START, n)
+    builder.add_edge(n, END)
+graph = builder.compile()
+
+# Step 5. 실행 — 세 결과가 notes에 모두 모인다
+result = graph.invoke({"topic": "재택근무", "notes": []})
+for n in result["notes"]:
+    print("-", n)
+
+# 그래프 구조 확인
+Image(graph.get_graph().draw_mermaid_png())
+```
+
+
+## 도구•ToolNode 
+
+## Memory 
+* State 에 저장되어있는 Data는 날라감 
+-> 그래프의 모든 노드 사이 state 가 영속화됨
+ 
 
 
 
