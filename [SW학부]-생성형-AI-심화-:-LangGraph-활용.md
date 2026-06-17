@@ -323,12 +323,100 @@ Image(graph.get_graph().draw_mermaid_png())
 
 
 ## 도구•ToolNode 
+1. tool 정의 - @tool
+```python
+from langchain.tools import tool
+
+# 평범한 함수에 @tool을 붙이면 '도구'가 된다. docstring은 모델이 읽는 설명.
+@tool
+def get_weather(city: str) -> str:
+    """도시 이름을 받아 현재 날씨를 알려준다."""
+    weather = {"서울": "맑음, 14도", "부산": "흐림, 17도"}
+    return weather.get(city, f"{city}의 날씨 정보가 없습니다.")
+
+# 도구도 결국 함수 — 직접 호출하면 그냥 실행된다 (.invoke로 호출)
+print(get_weather.invoke("서울"))
+```
+<br>
+
+2. 모델에 도구 연결 - bind_tools 
+```python
+# 모델은 '어떤 도구를 어떤 인자로' 부를지만 정한다 (아직 실행 X)
+model_with_tools = model.bind_tools([get_weather])
+ai = model_with_tools.invoke("서울 날씨 어때?")
+print("tool_calls:", ai.tool_calls)
+```
+
+<br> 
+
+3. ToolNode — 도구 실행 전용 노드
+LangGraph가 제공하는 prebuild 노드로, tool_calls를 읽어 도구를 실행하고, 결과를 ToolMessage로 돌려준다. 
+
+> 모델 → ToolNode → 끝
+
+```python
+from langgraph.prebuilt import ToolNode
+
+# 1. State — 메시지 누적
+class WeatherState(MessagesState):
+    pass
+
+# 2. 노드 두 개
+def call_model(state: WeatherState):       # (a) 모델이 도구 호출을 결정
+    return {"messages": [model_with_tools.invoke(state["messages"])]}
+
+tool_node = ToolNode([get_weather])         # (b) 도구 실행 전용 노드
+
+# 3. 그래프: START → 모델 → 도구실행 → END  (한 번만, 반복 없음)
+builder = StateGraph(WeatherState)
+builder.add_node("model", call_model)
+builder.add_node("tools", tool_node)
+builder.add_edge(START, "model")
+builder.add_edge("model", "tools")
+builder.add_edge("tools", END)
+graph = builder.compile()
+
+# 4. 실행 — 모델의 도구 호출 → ToolNode 실행 결과(ToolMessage)까지 확인
+out = graph.invoke({"messages": [{"role": "user", "content": "서울 날씨 어때?"}]})
+for m in out["messages"]:
+    print(type(m).__name__, ":", m.content)
+
+# 그래프 구조 확인
+Image(graph.get_graph().draw_mermaid_png())
+```
+
 
 ## Memory 
-* State 에 저장되어있는 Data는 날라감 
--> 그래프의 모든 노드 사이 state 가 영속화됨
- 
+기본적으로 그래프는 매 호출이 독립이라 State 에 저장되어있는 Data는 날라감 
+-> checkpointer 사용: 그래프의 모든 노드 사이 state 가 영속화됨 (State를 자동으로 저장•복원)
 
+```python
+from langgraph.checkpoint.memory import InMemorySaver
+
+# 1. 간단한 챗봇 그래프 (노드 이름="chat", 함수=chat_node)
+class MemState(MessagesState):
+    pass
+
+def chat_node(state: MemState):
+    return {"messages": [model.invoke(state["messages"])]}
+
+builder = StateGraph(MemState)
+builder.add_node("chat", chat_node)
+builder.add_edge(START, "chat")
+builder.add_edge("chat", END)
+
+# 2. compile에 checkpointer를 넘기면 State가 자동 저장·복원된다
+graph = builder.compile(checkpointer=InMemorySaver())
+
+# 3. thread_id로 대화를 구분 — 같은 thread는 이어진다
+cfg = {"configurable": {"thread_id": "user-1"}}
+graph.invoke({"messages": [{"role": "user", "content": "내 이름은 지수야. 기억해줘."}]}, cfg)
+out = graph.invoke({"messages": [{"role": "user", "content": "내 이름이 뭐라고 했지?"}]}, cfg)
+print("같은 thread:", out["messages"][-1].content)
+
+# 그래프 구조 확인
+Image(graph.get_graph().draw_mermaid_png())
+```
 
 
 
