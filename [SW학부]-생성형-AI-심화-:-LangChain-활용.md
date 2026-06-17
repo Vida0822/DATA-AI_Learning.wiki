@@ -407,7 +407,9 @@ def multiply(a: int, b: int) -> int:
     return a * b
 
 ```
-* docstring(도구 설명) : LLM이 읽어 도구를 파악하므로 가장 중요 
+* @tool : 함수를 LLM이 Tool로 인식하도록 해주는 decorator 
+* Parameters : 자료형 함께 표시 필수 
+* docstring(도구 설명) : LLM이 읽어 도구 내용(기능)을 파악하므로 가장 중요 
 
 ※ 도구가 많아지면 LLM이 기억을 못함 (권장 20~25개) 
 --> 해결 방법: Multi-Agent  (Context Engineering) 
@@ -471,7 +473,18 @@ agent = create_agent(
 result = agent.invoke({"messages": [{"role": "user", "content": "23 곱하기 19는 얼마야?"}]})
 result["messages"][-1].content
 ```
+* 전체 메시지 흐름 : 사용자 -> 도구 호출 -> 도구 결과 -> 최종 답 
+```pythonr = multitool_agent.invoke({"messages": [{"role": "user", "content": "6 곱하기 9는?"}]})
+for m in r["messages"]:
+    print(type(m).__name__, "|", m.content or getattr(m, "tool_calls", ""))
 
+"""
+HumanMessage | 6 곱하기 9는?
+AIMessage | [{'name': 'multiply', 'args': {'a': 6, 'b': 9}, 'id': 'call_4mFHqTzNhkcBAG4CpdUNqUQ9', 'type': 'tool_call'}]
+ToolMessage | 54
+AIMessage | 6 곱하기 9는 54입니다.
+"""
+```
 
 * checkpointer: 에이전트에 기억 붙이기 
 -> thread_id별로 대화를 기억
@@ -493,6 +506,119 @@ print(mem_agent.invoke({"messages": [{"role": "user", "content": "방금 결과�
 ```
 > InMemorySaver() 외에도 SqliteSaver 등 다양하게 존재 
 
+
+* ReAct Process : ex. SQL 에이전트
+1) Agent 정의 
+```python
+from langchain_community.utilities import SQLDatabase
+from langchain_community.agent_toolkits import SQLDatabaseToolkit
+
+db = SQLDatabase.from_uri("sqlite:///company.db")
+sql_tools = SQLDatabaseToolkit(db=db, llm=model).get_tools()   # 스키마 조회·쿼리 실행 등
+print("SQL 도구:", [t.name for t in sql_tools])
+
+sql_agent = create_agent(
+    model, tools=sql_tools,
+    system_prompt="너는 SQL 분석가다. 질문을 employees 테이블 SQL로 바꿔 조회하고 결과를 한국어로 답해라.",
+)
+print(sql_agent.invoke({"messages": [{"role": "user", "content": "개발 부서 평균 연봉은 얼마야?"}]})["messages"][-1].content)
+```
+2) Agent 실행 (사용자가 질문)
+```python
+# 질문을 던지고, 에이전트가 만든 SQL과 실행 과정을 .stream으로 들여다본다.
+for step in sql_agent.stream(
+    {"messages": [{"role": "user", "content": "2020년 이후 입사자 중 연봉이 가장 높은 사람은?"}]},
+    stream_mode="values",
+):
+    step["messages"][-1].pretty_print()   # 테이블/스키마 조회 -> SQL 생성·실행 -> 한국어 답변
+```
+```bash
+================================ Human Message =================================
+
+2020년 이후 입사자 중 연봉이 가장 높은 사람은?
+================================== Ai Message ==================================
+Tool Calls:
+  sql_db_list_tables (call_vAGPikQUeTpSCNnLeglwd0oH)
+ Call ID: call_vAGPikQUeTpSCNnLeglwd0oH
+  Args:
+================================= Tool Message =================================
+Name: sql_db_list_tables
+
+employees
+================================== Ai Message ==================================
+Tool Calls:
+  sql_db_query_checker (call_j7ApodwSzsjdYvWe6ps8ZqGD)
+ Call ID: call_j7ApodwSzsjdYvWe6ps8ZqGD
+  Args:
+    query: SELECT * FROM employees WHERE hire_date > '2020-01-01' ORDER BY salary DESC LIMIT 1;
+================================= Tool Message =================================
+Name: sql_db_query_checker
+
+
+SELECT * FROM employees WHERE hire_date > '2020-01-01' ORDER BY salary DESC LIMIT 1;
+================================== Ai Message ==================================
+Tool Calls:
+  sql_db_query (call_SHEVz4WQ0VByUha0A6KKZXj4)
+ Call ID: call_SHEVz4WQ0VByUha0A6KKZXj4
+  Args:
+    query: SELECT * FROM employees WHERE hire_date > '2020-01-01' ORDER BY salary DESC LIMIT 1;
+================================= Tool Message =================================
+Name: sql_db_query
+
+Error: (sqlite3.OperationalError) no such column: hire_date
+[SQL: SELECT * FROM employees WHERE hire_date > '2020-01-01' ORDER BY salary DESC LIMIT 1;]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+================================== Ai Message ==================================
+Tool Calls:
+  sql_db_schema (call_deZuwuCDe5hX52ETwDvJbJ8m)
+ Call ID: call_deZuwuCDe5hX52ETwDvJbJ8m
+  Args:
+    table_names: employees
+================================= Tool Message =================================
+Name: sql_db_schema
+
+
+CREATE TABLE employees (
+	id INTEGER, 
+	name TEXT, 
+	dept TEXT, 
+	salary INTEGER, 
+	hire_year INTEGER, 
+	PRIMARY KEY (id)
+)
+
+/*
+3 rows from employees table:
+id	name	dept	salary	hire_year
+1	김민수	개발	6500	2021
+2	이서연	개발	7200	2019
+3	박지훈	영업	5400	2022
+*/
+================================== Ai Message ==================================
+Tool Calls:
+  sql_db_query_checker (call_hi2gq8gpTShQ6iYaeniYBCXX)
+ Call ID: call_hi2gq8gpTShQ6iYaeniYBCXX
+  Args:
+    query: SELECT * FROM employees WHERE hire_year > 2020 ORDER BY salary DESC LIMIT 1;
+================================= Tool Message =================================
+Name: sql_db_query_checker
+
+SELECT * FROM employees WHERE hire_year > 2020 ORDER BY salary DESC LIMIT 1;
+================================== Ai Message ==================================
+Tool Calls:
+  sql_db_query (call_AW07ELCzB5QUWEX3DPeCXInp)
+ Call ID: call_AW07ELCzB5QUWEX3DPeCXInp
+  Args:
+    query: SELECT * FROM employees WHERE hire_year > 2020 ORDER BY salary DESC LIMIT 1;
+================================= Tool Message =================================
+Name: sql_db_query
+
+[(1, '김민수', '개발', 6500, 2021)]
+================================== Ai Message ==================================
+
+2020년 이후에 입사한 사람 중 연봉이 가장 높은 사람은 김민수입니다. 그의 연봉은 6500입니다.
+
+```
 
 
 
