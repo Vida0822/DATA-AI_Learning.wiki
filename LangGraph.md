@@ -1,4 +1,3 @@
-# LangGraph
 에이전트•도구•로직을 묶는 동적 pipeline 설계 도구 
 
 * LangChain보다 한 단계 낮다 (추상화 단계가) <br>
