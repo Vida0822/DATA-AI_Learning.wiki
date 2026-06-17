@@ -620,8 +620,9 @@ Name: sql_db_query
 
 ```
 
-
-
+=> create_agent 워크플로보다 더 복잡한 것을 만들고 싶을 때, **Langgraph** 필요
+: 흐름을 그래프 형식으로 직접 설계할 수 있음 
+<img width="639" height="517" alt="image" src="https://github.com/user-attachments/assets/caa3aa1e-90d8-4765-bb67-9f4550e5fe98" />
 
 
 
