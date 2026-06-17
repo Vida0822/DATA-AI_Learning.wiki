@@ -356,9 +356,8 @@ print("tool_calls:", ai.tool_calls)
 <br> 
 
 3. ToolNode — 도구 실행 전용 노드
-LangGraph가 제공하는 prebuild 노드로, tool_calls를 읽어 도구를 실행하고, 결과를 ToolMessage로 돌려준다. 
 
-> 모델 → ToolNode → 끝
+LangGraph가 제공하는 prebuild 노드로, tool_calls를 읽어 도구를 실행하고, 결과를 ToolMessage로 돌려준다. (모델 → ToolNode → 끝)
 
 ```python
 from langgraph.prebuilt import ToolNode
