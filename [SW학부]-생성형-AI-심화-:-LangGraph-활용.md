@@ -23,10 +23,6 @@
 5) 그래프 완성 : compile() 
 6) 실행 : invoke(), stream() 
 
-* 그래프<br>
--Node : 기능 = 함수로 정의할 수 있는 모든 것<br>
--Edge : 흐름 <br>
-
 ```python
 from typing import TypedDict, Annotated
 from operator import add
@@ -206,6 +202,19 @@ builder = StateGraph(State)
 builder.add_node("call_model", call_model)
 builder.add_edge(START, "call_model")
 builder.add_edge("call_model", END)
+```
+
+
+### 시각화 (Mermaid) 
+```python
+from IPython.display import Image
+Image(
+    graph.get_graph().draw_mermaid_png()
+)
+# 또는 파일로 저장
+png_bytes = graph.get_graph().draw_mermaid_png()
+with open("graph.png", "wb") as f:
+    f.write(png_bytes
 ```
 
 ## 분기 
