@@ -89,6 +89,8 @@ Image(graph.get_graph().draw_mermaid_png())
 #### Reducer
 노드가 반환한 값은 기본적으로 덮어쓰기지만, 대화 메시지처럼 누적해야는 경우도 有 
 
-> Annotated[타입, reducer] : "이 필드는 이렇게 합쳐라"
+> Annotated[타입, reducer] : 값을 어떻게 병합할지 지정 ("이 필드는 이렇게 합쳐라") 
 
-=> MessageState: 
+=> MessageState: messages 필드와 누적 동작이 자동 
+
+ 
