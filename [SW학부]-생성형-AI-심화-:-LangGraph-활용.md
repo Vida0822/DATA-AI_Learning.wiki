@@ -4,7 +4,8 @@
 : create_agent도 내부적으로 LangGraph 위에서 작동 <br>
 -> 자유도가 높다 (여러 단계로 분리 된 워크플로우, 코드 기반 분기 (LLM 판단 외), 상태 누적•복원•되돌리기) <br>
 
-## 동적 Pipeline 설계 (2-layer)   
+## State•Node•Edge
+#### 동적 Pipeline 설계 (2-layer)   
 1. State 정의 : DB 
 2. Graph 정의 : 로직('Node')/흐름('Edge')  
 3. Graph-State 연결  
@@ -57,4 +58,36 @@ graph = builder.compile()
 
 ```
 
-## 
+
+> Node로 LLM 포함하기 
+```python
+# 1. State 정의
+class ChatState(TypedDict):
+    question: str
+    answer: str
+
+# 2. Node 정의 — 노드 안에서 LLM 호출
+def ask_llm(state: ChatState):
+    response = model.invoke(state["question"])
+    return {"answer": response.content}
+
+# 3~5. 조립 → 컴파일
+builder = StateGraph(ChatState)
+builder.add_node("chat", ask_llm)
+builder.add_edge(START, "chat")
+builder.add_edge("chat", END)
+graph = builder.compile()
+
+# 6. 실행
+print(graph.invoke({"question": "사과는 영어로 무엇인가요? 한 단어로 답해 주세요."})["answer"])
+
+# 그래프 구조 확인
+Image(graph.get_graph().draw_mermaid_png())
+```
+
+#### Reducer
+노드가 반환한 값은 기본적으로 덮어쓰기지만, 대화 메시지처럼 누적해야는 경우도 有 
+
+> Annotated[타입, reducer] : "이 필드는 이렇게 합쳐라"
+
+=> MessageState: 
