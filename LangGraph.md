@@ -54,6 +54,7 @@ graph = builder.compile()
 
 ```
 
+<br>
 
 > Node로 LLM 포함하기 
 ```python
@@ -80,6 +81,8 @@ print(graph.invoke({"question": "사과는 영어로 무엇인가요? 한 단어
 # 그래프 구조 확인
 Image(graph.get_graph().draw_mermaid_png())
 ```
+
+<br>
 
 ### State 
 #### Reducer
@@ -193,6 +196,7 @@ def my_node(state: State):
     
 ```
 
+<br>
 
 ### Edge 
 어떤 노드 다음에 어떤 노드로 가는지 
@@ -205,6 +209,7 @@ builder.add_edge(START, "call_model")
 builder.add_edge("call_model", END)
 ```
 
+<br>
 
 ### 시각화 (Mermaid) 
 ```python
@@ -286,6 +291,7 @@ builder.add_conditional_edges("reviewer", reviewer_route,
     {"rewrite": "writer", "end": END})
 # writer  → reviewer  → (다시 writer | END)
 ```
+<br>
 
 ### 병렬 
 ```python
@@ -320,6 +326,7 @@ for n in result["notes"]:
 Image(graph.get_graph().draw_mermaid_png())
 ```
 
+<br><br>
 
 ## 도구•ToolNode 
 1. tool 정의 - @tool
@@ -384,6 +391,7 @@ for m in out["messages"]:
 Image(graph.get_graph().draw_mermaid_png())
 ```
 
+<br><br>
 
 ## Memory 
 기본적으로 그래프는 매 호출이 독립이라 State 에 저장되어있는 Data는 날라감 
