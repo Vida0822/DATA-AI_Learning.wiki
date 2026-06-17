@@ -1,12 +1,28 @@
 에이전트•도구•로직을 묶는 동적 pipeline 설계 도구 
 
+* LangChain보다 한 단계 낮다 (추상화 단계가) 
+: create_agent도 내부적으로 LangGraph 위에서 작동 
+-> 자유도가 높다 : 여러 단계로 분리 된 워크플로으, 코드 기반 분기 (LLM 판단 외), 상태 누적•복원•되돌리기 
+
 ## 동적 Pipeline 설계 (2-layer)   
 1. State 정의 : DB 
-2. Graph 정의 : 로직/흐름 
-* Node(Function) 설정(***) -> 그래프 초기화 -> 노드•엣지 추가 -> compile (그래프 완성) 
+2. Graph 정의 : 로직('Node')/흐름('Edge')  
 3. Graph-State 연결  
 
+<img width="530" height="172" alt="image" src="https://github.com/user-attachments/assets/7beacc51-3ee2-43c5-828f-b53818d8784c" />
+
 > 노드 간 직접 인자 전달 없음. 모두 State에 쓰고 읽는다 
+
+* 설계 단계 
+1) State 정의
+2) Node(Function) 설정(***) 
+3) 그래프 초기화 
+4) 노드•엣지 추가
+5) compile (그래프 완성) 
+6) 실행
+
+* Node : 기능 = 함수 
+* Edge : 흐름 
 
 ```python
 from typing import TypedDict, Annotated
