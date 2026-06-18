@@ -202,6 +202,8 @@ LLM이 질문을 N개로 변형
    ↓ 결과 합치고 중복 제거→ 더 풍부한 후
 ```
 
+> MultiQueryRetriever
+
 ```python
 q = '한국은행 기준금리 인하 영향'
 
@@ -242,14 +244,64 @@ Multi-Query 페이지: [21, 31, 36, 77, 79, 81, 86]
 """
 ```
 
+<br><br>
+
+### BM25
+전통적 키워드 검색 점수 알고리즘. 글자가 정확히 같은 청크를 우선 시
+
+* 의미 검색, 즉 벡터 기반 검색은 비슷한 의미에 강하지만, 제품번호•법령조항 같은 정확 키워드엔 약함 <br> 
+-> 이거 보완 ! 
+
+> BM25Retriever
+
+```python
+# BM25 — 임베딩 X. 청크 리스트만 있으면 즉시 retriever 가능
+from langchain_community.retrievers import BM25Retriever
+
+bm25 = BM25Retriever.from_documents(chunks)
+bm25.k = 3
+print(type(bm25).__name__)
+
+"""
+BM25 Top 1: page 46, 33 
+물가 
+2-9. 소비자물가 상승률은 1월중 석유류가격 상승률이 큰 폭 낮아지고 농축수산
+물가격 오름세...
+BM25 Top 2: page 11, < 요약 6/8 > 
+6  
+  
+전망의 리스크 
+ 
+ 향후 성장 전망경로에는 반도체 경기, 글로벌 통상환...
+BM25 Top 3: page 47, 34 
+2-11. 금년중 소비자물가 상승률은 일부 품목전자기기·보험료 등의 비용상승 압력 등으로 11월
+전망...
+"""
+```python
+# 둘 비교 — 페이지 set
+bm_pages  = set(r.metadata.get('page') for r in results_bm)
+vec_pages = set(r.metadata.get('page') for r in results_vec)
+print('BM25   :', sorted(bm_pages))
+print('Vector :', sorted(vec_pages))
+print('BM25 만:', sorted(bm_pages - vec_pages))
+print('Vec 만 :', sorted(vec_pages - bm_pages))
+
+"""
+BM25   : [11, 46, 47]
+Vector : [60, 63, 91]
+BM25 만: [11, 46, 47]
+Vec 만 : [60, 63, 91]
+"""
+```
+
+=> 임베딩 호출 없음 <-> vectorstore 필요 없음 => 비용•지연 X
+* 오프라인 인덱스 : 청크 리스트만 있으면 바로 사용 가능 
 
 
 
+### Hybrid Search
 
-
-
-
-
+> EnsembleRetriever
 
 
 > 'Modular RAG' 
