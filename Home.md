@@ -48,6 +48,7 @@ Welcome to the DATA-AI_Learning wiki!
 [SubGraph마다 다른 State](https://github.com/Vida0822/DATA-AI_Learning/wiki/LangGraph#subgraph%EB%A7%88%EB%8B%A4-%EB%8B%A4%EB%A5%B8-state)
 
 3. [RAG(Naive,-Advanced,-Modular,-Agentic)](https://github.com/Vida0822/DATA-AI_Learning/wiki/RAG-%EA%B8%B0%EB%B2%95-(Naive,-Advanced,-Modular,-Agentic))
+
 : [RAG PipeLine (Naive RAG)](https://github.com/Vida0822/DATA-AI_Learning/wiki/RAG-%EA%B8%B0%EB%B2%95-(Naive,-Advanced,-Modular,-Agentic)#rag-pipeline-naive-rag)
 [Indexing](https://github.com/Vida0822/DATA-AI_Learning/wiki/RAG-%EA%B8%B0%EB%B2%95-(Naive,-Advanced,-Modular,-Agentic)#indexing)
 [Retrieval & Generation](https://github.com/Vida0822/DATA-AI_Learning/wiki/RAG-%EA%B8%B0%EB%B2%95-(Naive,-Advanced,-Modular,-Agentic)#retrieval--generation)
