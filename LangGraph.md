@@ -424,6 +424,147 @@ print("같은 thread:", out["messages"][-1].content)
 Image(graph.get_graph().draw_mermaid_png())
 ```
 
+<br><br> 
+
+#### +) Time Travel - 과거시점으로 
+get_state_history 로 과거 checkpoint 를 불러와 그 시점부터 다시 실행 할 수 있다.
+
+```python
+# 과거 state 리스트
+history = list(
+    graph.get_state_history(config)
+)
+# 특정 시점 picked
+target = history[3]
+# 그 시점 state 로 다시 실행
+graph.invoke(
+    None,
+    config=target.config,
+```
+
+**사용 시나리오** 
+* 디버깅 — 실패 시점 직전부터 재실행하며 원인 추적
+* 실험 — 동일 분기에서 다른 결정 을 시도
+* 감사 (audit) — 어떤 상태에서 어떤 결정이 났는지 추적
+* 회복 — 잘못된 분기를 되돌려 다시 진행
+> 그래프가 영속 저장 되어 있어야 가능 (checkpointer 필수).
+
+<br>
+
+#### +) HITL — 그래프 레벨
+> interrupt_before / interrupt_after 로 특정 노드 전후에 실행을 멈춰 사람의 개입을 받는다.
+
+```python
+# tools 노드 — 도구 실행 담당
+builder.add_node("agent", agent_node)
+builder.add_node("tools", ToolNode([...]))
+# ... edges 생략
+# 'tools' 노드 직전에 실행 멈춤
+graph = builder.compile(
+    checkpointer=InMemorySaver(),
+    interrupt_before=["tools"],
+
+```
+
+<br><br> 
+
+## Multi-Agent System 
+프롬프트가 커지면 Lost-in-the-Middle. 해결 = 프롬프트를 나눠 여러 에이전트가 분담 = MAS
+
+> MAS 안의 각 LLM 노드가 같은 모델일 필요는 없다. Task 복잡도에 맞춰 비싼/저렴한 모델을 섞는다.
+```python
+# 조율·판단 — 비싼 LLM
+supervisor_model = ChatOpenAI(
+    model="gpt-5"
+)
+# 단순 분류·요약 — 저렴 LLM
+router_model = ChatOpenAI(
+    model="gpt-5-mini"
+)
+# 워커 (도구 호출) — 중간
+worker_model = ChatOpenAI(
+    model="gpt-5-mini"
+)
+```
+
+<br> 
+
+### create_supervisor
+Supervisor — 고수준 라이브러리 <br> 
+--> langgraph-supervisor 패키지로 Supervisor 그래프 를 한 줄에 생성. 워커는 M2 의 create_agent 그대로 재사용
+
+```python
+from langgraph_supervisor import create_supervisor
+# 워커 — name 필수
+search_agent = create_agent(model, tools=[web_search],
+    name="search_expert", system_prompt="검색 전문가.")
+calc_agent = create_agent(model, tools=[calculator],
+    name="calc_expert", system_prompt="계산 전문가.")
+# Supervisor 그래프
+app = create_supervisor(
+    agents=[search_agent, calc_agent],
+    model=supervisor_model,
+    system_prompt="조율자. 적절한 워커에 위임.",
+).compile()
+```
+<br> 
+
+### 직접 조립 
+직접 짜면 세부 제어가 가능하다 
+
+```python
+ef supervisor(state):
+    d = sup_llm.invoke(state["messages"])
+    return {"next": d.next, "messages": [...]}
+def worker_a(state):
+    out = agent_a.invoke({"messages": state["messages"]})
+    return {"messages": out["messages"]}
+g = StateGraph(State)
+g.add_node("sup", supervisor)
+g.add_node("a", worker_a); g.add_node("b", worker_b)
+g.add_edge(START, "sup")
+g.add_conditional_edges("sup", lambda s: s["next"],
+    {"a": "a", "b": "b", "done": END})
+g.add_edge("a", "sup"); g.add_edge("b", "sup")
+app = g.compile()
+```
+
+<br> 
+
+## SubGraph 
+### 공유 State 
+그래프 객체를 다른 그래프의 노드로 삽입. 여기서는 상위·하위가 같은 State 를 공유 하는 가장 단순한 형태.
+```python
+class State(TypedDict):     # 공통
+    messages: Annotated[list, add_messages]
+    topic: str
+search_graph = build_search(State)
+analysis_graph = build_analysis(State)
+top = StateGraph(State)
+top.add_node("search", search_graph)
+top.add_node("analysis", analysis_graph)
+top.add_edge(START, "search")
+top.add_edge("search", "analysis")
+top.add_edge("analysis", END)
+app = top.compile()
+```
+
+<br> 
 
 
- 
+### SubGraph마다 다른 State 
+원칙 — 한 StateGraph 인스턴스 = 한 State 스키마. 예외 없음.  <br> 
+-->  다른 State 가 필요하면 별도 그래프로 만들고 subgraph 로 부착한다.
+
+> 여러 State = 여러 subgraph 의 합 
+
+
+
+
+
+
+
+
+
+
+
