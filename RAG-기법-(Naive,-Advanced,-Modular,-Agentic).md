@@ -640,9 +640,58 @@ Image(graph.get_graph().draw_mermaid_png())
 
 ### 5) RAG as Tool 
 
+Agent = ReACT = LLM + Tool + Loop 
+
+ㄴ 여기에 '검색'을 '도구(@tool)'로 만들어 에이전트한테 주면, 언제•무엇으로 검색할지 LLM이 스스로 결정
+
+```python
+from langchain.tools import tool
+from langchain.agents import create_agent
+from IPython.display import Image
+
+# 이 데모용 retriever — vectorstore에서 직접 정의 (재활용 X)
+retriever = vectorstore.as_retriever(search_kwargs={"k": 3})
+
+# 1. RAG(검색)를 '도구'로 감싼다 — docstring이 '이 도구를 언제 쓸지'의 단서가 된다
+@tool
+def search_knowledge_base(query: str) -> str:
+    """업로드한 문서에서 query와 관련된 내용을 검색해 돌려준다."""
+    docs = retriever.invoke(query)
+    return "\n\n".join(d.page_content for d in docs)
+
+# 2. 에이전트에게 도구를 쥐여준다 — 언제/무엇으로 검색할지는 LLM이 결정 (고정 흐름 X)
+rag_agent = create_agent(
+    llm,
+    tools=[search_knowledge_base],
+    system_prompt=(
+        "문서 내용에 관한 질문은 반드시 search_knowledge_base 도구로 검색해 "
+        "그 결과에 근거해서만 답해라(사전지식으로 추측 금지). 단순 인사·잡담만 도구 없이 답해라."
+    ),
+)
+
+# 3. 에이전트 내부 그래프 — agent ↔ tools 루프(ReAct)를 create_agent가 자동으로 만든다
+Image(rag_agent.get_graph().draw_mermaid_png())
+```
+<img width="216" height="249" alt="image" src="https://github.com/user-attachments/assets/8d8cd934-7493-430d-b68e-dad15886f603" />
+
+* 실행 
+```python
+# (1) 문서 지식 질문 → 에이전트가 스스로 search_knowledge_base 호출
+out = rag_agent.invoke({"messages": [{"role": "user", "content": "Modular RAG가 뭐야?"}]})
+print("[지식 질문]", out["messages"][-1].content)
+
+print("\n" + "=" * 50)
+
+# (2) 검색이 필요 없는 질문 → 도구를 안 부르고 바로 답
+out2 = rag_agent.invoke({"messages": [{"role": "user", "content": "안녕! 넌 뭘 할 수 있어?"}]})
+print("[잡담]", out2["messages"][-1].content)
+```
+
 <br><br> 
 
 ### 6) Agentic RAG 
+
+
 
 <br><br> 
 
