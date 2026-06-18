@@ -685,25 +685,222 @@ print("\n" + "=" * 50)
 # (2) 검색이 필요 없는 질문 → 도구를 안 부르고 바로 답
 out2 = rag_agent.invoke({"messages": [{"role": "user", "content": "안녕! 넌 뭘 할 수 있어?"}]})
 print("[잡담]", out2["messages"][-1].content)
+
+"""
+[지식 질문] Modular RAG는 검색, 평가, 재작성, 생성을 모듈로 분리하고, 조건에 따라 모듈 간 경로를 동적으로 변경하는 RAG(검색-생성) 패러다임입니다. 
+
+기본적으로 Naive RAG는 검색(retrieve) 후 생성(generate)으로만 흐르는 가장 단순한 형태입니다. 반면, Corrective RAG(CRAG)는 검색된 문서의 관련성을 평가하여, 부족할 경우 질의를 재작성하거나 외부 검색으로 보강하는 방식입니다.
+
+==================================================
+[잡담] 안녕하세요! 저는 문서에서 정보를 검색하고 질문에 답변할 수 있습니다. 필요한 정보가 있으면 말씀해 주세요!
+"""
 ```
 
 <br><br> 
 
-### 6) Agentic RAG 
+### 6) Agentic RAG (멀티툴 자율선택) 
 
+에이전트에게 문서 검색 도구 + 웹 검색 도구를 함께 주면, 질문을 보고 무엇을 쓸지 — 문서 검색? 웹 검색? 그냥 답? 를 스스로 판단한다. 
 
+이 자율 오케스트레이션이 Agentic RAG의 핵심.
+
+```python
+# 이 데모용 retriever — vectorstore에서 직접 정의 (재활용 X)
+retriever = vectorstore.as_retriever(search_kwargs={"k": 3})
+
+from langchain_community.tools import DuckDuckGoSearchRun
+ddg = DuckDuckGoSearchRun()   # 인터넷 검색 (키 불필요)
+
+# 도구 2개 — 에이전트가 무엇을 쓸지 스스로 판단한다
+@tool
+def search_documents(query: str) -> str:
+    """업로드한 문서에서 query와 관련된 내용을 검색한다."""
+    return "\n\n".join(d.page_content for d in retriever.invoke(query))
+
+@tool
+def web_search(query: str) -> str:
+    """문서에 없는 최신·외부 정보가 필요할 때 인터넷(DuckDuckGo)에서 검색한다."""
+    return ddg.invoke(query)
+
+# 에이전트 — 문서검색 / 웹검색 / 직접답변 중 스스로 선택
+agentic_rag = create_agent(
+    llm,
+    tools=[search_documents, web_search],
+    system_prompt=(
+        "개념·지식 질문은 반드시 search_documents로 문서를 검색해 그 근거로만 답하고(추측 금지), "
+        "문서에 없는 최신·외부 정보는 web_search로 인터넷을 검색해라. 단순 인사만 도구 없이 답해라."
+    ),
+)
+```
+
+* 실행 
+```python
+# (1) 문서 지식 질문 → search_documents 호출
+out = agentic_rag.invoke({"messages": [{"role": "user", "content": "CRAG가 뭐야?"}]})
+print("[문서]", out["messages"][-1].content)
+
+print("\n" + "=" * 50)
+
+# (2) 문서에 없는 최신 정보 질문 → web_search 호출
+out2 = agentic_rag.invoke({"messages": [{"role": "user", "content": "요즘 화제인 AI 뉴스 알려줘"}]})
+print("[웹]", out2["messages"][-1].content)
+```
 
 <br><br> 
 
 
+### *응용 : 모듈 총동원 (하이브리드 + 리랭크 + 다단계 LLM + 웹 보강)
+지금까지의 모듈을 한 그래프에 모은 실무형 파이프라인이다. 로컬 문서로 답이 부족하면 인터넷 검색으로 보강 한다 (CRAG의 '외부 검색' 아이디어).
+
+> 구조: expand_query(LLM①) → hybrid_retrieve(벡터+BM25) → rerank(크로스인코더) → generate(LLM②) → verify(LLM③) → 답이 충분하면 END, 부족하면(모른다) web_search(인터넷) → generate → verify 한 번 더.
+
+pre-retrieval — 질문을 검색에 더 잘 맞게 재작성 (LLM①)
+retrieval — 의미(벡터) + 키워드(BM25) 하이브리드
+post-retrieval — 크로스인코더로 정밀 재정렬
+generation → 자기검증(LLM③) — 답이 부족하면 DuckDuckGo로 웹 검색해 보강
+LLM 노드 3개(재작성·생성·검증) + 하이브리드·리랭크 2단 검색 + 웹 보강 분기까지, 가장 복잡한 형태.
 
 
+* 모듈(Node) 정의 
+```python
+# 7번은 BM25(키워드)·EnsembleRetriever(하이브리드)·DuckDuckGo(웹검색)가 추가로 필요하다
+!pip install -qU rank_bm25 langchain-classic ddgs duckduckgo-search
+
+from typing import TypedDict, List, Literal
+from langchain_core.documents import Document
+from langchain_community.retrievers import BM25Retriever
+from langchain_classic.retrievers import EnsembleRetriever
+from langchain_community.tools import DuckDuckGoSearchRun
+from pydantic import BaseModel, Field
+
+# State — 이 파이프라인이 공유할 데이터
+class ProState(TypedDict):
+    question: str
+    search_query: str        # expand_query가 만든 검색 질의
+    documents: List[Document]
+    generation: str
+    answered: str            # verify 결과 "yes"/"no"
+    web_used: bool           # 웹검색을 이미 썼는지 (무한 루프 방지)
+
+# 하이브리드 검색기 = 의미(벡터) + 키워드(BM25)
+vector_r = vectorstore.as_retriever(search_kwargs={"k": 5})
+bm25_r = BM25Retriever.from_documents(docs); bm25_r.k = 5          # setup의 docs 사용
+hybrid = EnsembleRetriever(retrievers=[vector_r, bm25_r], weights=[0.6, 0.4])
+
+# 인터넷 검색 도구 (키 불필요)
+web = DuckDuckGoSearchRun()
+
+# ── LLM① expand_query: 검색용으로 질문 재작성 ──
+def expand_query(state: ProState):
+    better = llm.invoke(f"다음 질문을 문서 검색에 더 잘 맞는 검색어로 다시 써줘. 검색어만 출력:\n{state['question']}").content
+    print("  [재작성]", better)
+    return {"search_query": better}
+
+# ── hybrid_retrieve: 벡터+BM25 하이브리드 검색 ──
+def hybrid_retrieve(state: ProState):
+    return {"documents": hybrid.invoke(state["search_query"])}
+
+# ── rerank: 크로스인코더로 (질문, 문서) 재채점 → 상위 3개 ──
+def rerank(state: ProState):
+    cand = state["documents"]
+    scores = reranker.score([(state["question"], d.page_content) for d in cand])
+    ranked = [d for d, s in sorted(zip(cand, scores), key=lambda x: x[1], reverse=True)]
+    return {"documents": ranked[:3]}
+
+# ── LLM② generate: 컨텍스트로 답 생성 (없으면 '모른다') ──
+def generate(state: ProState):
+    context = "\n\n".join(d.page_content for d in state["documents"])
+    ans = llm.invoke(f"아래 컨텍스트만 근거로 답해. 컨텍스트에 답이 없으면 '모른다'고만 말해.\n\n[컨텍스트]\n{context}\n\n[질문] {state['question']}").content
+    return {"generation": ans}
+
+# ── LLM③ verify: 답이 질문에 실제로 답했는지 ('모른다'면 no) ──
+class Check(BaseModel):
+    answered: Literal["yes", "no"] = Field(description="질문에 실제로 답하면 yes; '모른다·정보 없음'이면 no")
+checker = llm.with_structured_output(Check)
+
+def verify(state: ProState):
+    v = checker.invoke(
+        "다음 답변이 질문에 실제로 답했는지 보라. 구체적으로 답했으면 yes, "
+        "'모른다'·'정보가 없다'는 식이면 no.\n\n"
+        f"[질문] {state['question']}\n[답변] {state['generation']}"
+    )
+    print("  [검증] answered =", v.answered)
+    return {"answered": v.answered}
+
+# ── web_search: 로컬로 부족하면 인터넷에서 보강 ──
+def web_search(state: ProState):
+    print("  [웹검색] 로컬 문서로 부족 → 인터넷 검색")
+    try:
+        text = web.invoke(state["question"])
+    except Exception as e:
+        text = f"(웹검색 실패: {e})"
+    return {"documents": [Document(page_content=text)], "web_used": True}
+
+# ── 분기: 답 충분하면 끝 / 부족하고 웹 안 썼으면 웹으로 / 이미 썼으면 끝 ──
+def decide_after_verify(state: ProState):
+    if state["answered"] == "yes":
+        return "end"
+    if not state.get("web_used", False):
+        return "web"
+    return "end"
+```
+
+* 그래프 생성 
+```python
+from langgraph.graph import StateGraph, START, END
+from IPython.display import Image
+
+builder = StateGraph(ProState)
+builder.add_node("expand_query", expand_query)
+builder.add_node("hybrid_retrieve", hybrid_retrieve)
+builder.add_node("rerank", rerank)
+builder.add_node("generate", generate)
+builder.add_node("verify", verify)
+builder.add_node("web_search", web_search)
+
+builder.add_edge(START, "expand_query")
+builder.add_edge("expand_query", "hybrid_retrieve")   # 재작성 → 하이브리드 검색
+builder.add_edge("hybrid_retrieve", "rerank")         # 검색 → 리랭크
+builder.add_edge("rerank", "generate")                # 리랭크 → 생성
+builder.add_edge("generate", "verify")                # 생성 → 자기검증
+builder.add_conditional_edges(                        # 부족하면 웹으로, 충분하면 끝
+    "verify", decide_after_verify, {"end": END, "web": "web_search"}
+)
+builder.add_edge("web_search", "generate")            # 웹 결과로 다시 생성
+graph = builder.compile()
+
+Image(graph.get_graph().draw_mermaid_png())   # 구조 확인
+
+```
+
+<img width="268" height="669" alt="image" src="https://github.com/user-attachments/assets/08a74628-ea0d-4987-8c6e-b7e28ba87327" />
 
 
+* 그래프 실행 
+```python
+# (1) 코퍼스에 있는 질문 → 로컬로 충분 (웹 안 씀)
+print(graph.invoke({"question": "CRAG가 뭐야?", "web_used": False})["generation"])
 
+print("\n" + "=" * 50)
 
+# (2) 코퍼스에 없는 질문 → 로컬 부족 → 인터넷 검색으로 보강
+print(graph.invoke({"question": "에펠탑 높이는 몇 미터야?", "web_used": False})["generation"])
 
+"""
+  [재작성] CRAG의 정의와 의미
+  [검증] answered = yes
+CRAG는 검색된 문서의 관련성을 평가해, 부족하면 질의를 재작성하거나 외부 검색으로 보강하는 방식이다.
 
+==================================================
+  [재작성] 에펠탑 높이
+  [검증] answered = no
+  [웹검색] 로컬 문서로 부족 → 인터넷 검색
+  [검증] answered = yes
+에펠탑의 높이는 약 300미터이며, 안테나를 포함하면 약 330미터에 달합니다.
+
+"""
+
+```
 
 
 
