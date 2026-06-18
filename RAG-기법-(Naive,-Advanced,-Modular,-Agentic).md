@@ -1,7 +1,7 @@
 LLM의 한계 
 : 사내 문서를 알지 못함 <br>
 -> 필요한 지식을 프롬포트에 입력해서 넣어줘야 함 <br> 
-=> RAG 등장 
+=> RAG = Retrieve(검색), Augment(증강), Generation(생성) 
 
 > RAG의 진화 
 1. Naive RAG : 검색->생성
@@ -12,8 +12,6 @@ LLM의 한계
 <br><br>
 
 ## RAG PipeLine (Naive RAG) 
-
-RAG = Retrieve(검색), Augment(증강), Generation(생성) 
 
 <img width="560" height="547" alt="image" src="https://github.com/user-attachments/assets/2819b795-0e1d-4794-836b-faca489d4126" />
 
