@@ -12,9 +12,12 @@ LLM의 한계
 <br><br>
 
 ## RAG PipeLine (Native RAG) 
-> RAG : Retrieve(검색), Augment(증강), Generation(생성) 
+
+RAG = Retrieve(검색), Augment(증강), Generation(생성) 
 
 <img width="560" height="547" alt="image" src="https://github.com/user-attachments/assets/2819b795-0e1d-4794-836b-faca489d4126" />
+
+<br>
 
 #### Indexing 
 = Data Loading -> Chunking -> Embedding -> Storing 
@@ -169,7 +172,38 @@ print("RAG 체인 준비 완료")
 ```python
 # 아까 RAG 없이 못 맞힌 '같은 질문' — 이번엔 RAG로
 print(rag_chain.invoke("SpaceX 2026 상장의 공모가(주당 가격)와 첫날 종가, 티커를 알려줘."))
+
+"""
+SpaceX 2026 상장의 공모가는 주당 135달러였으며, 첫날 종가는 160.95달러였습니다. 티커는 SPCX입니다.
+"""
 ```
+
+
+<br><br> 
+
+## Advanced RAG
+### Multi-Query Retriever
+LLM이 질문을 N개로 변형 
+
+; 원래 질문 "휴가 며칠?" 한 개로만 검색하면, 표현이 다른 자료 ("연차", "베케이션") 누락 가능. LLM 에게 질문을 N 개로 다시 써달라고 하고, 각각 검색 해 결과를 합친다
+
+```bash
+원래 질문: "휴가 며칠?"
+   ↓ LLM 이 변형
+1. "정규직 연차는 며칠인가요?"
+2. "휴가·연차 일수가 어떻게 되죠?"
+3. "베케이션 정책이 어떻게 됩니까?"
+   ↓ 각각 의미 검색
+   ↓ 결과 합치고 중복 제거→ 더 풍부한 후
+```
+
+
+
+
+
+
+
+
 
 
 
@@ -190,4 +224,6 @@ print(rag_chain.invoke("SpaceX 2026 상장의 공모가(주당 가격)와 첫날
 3. LangChain (Langgraph 는 파이프라인, 흐름을 구현해주는 거고, 각각의 기능은 결국 LangChain으로 구현해야함)
 
 <img width="519" height="599" alt="image" src="https://github.com/user-attachments/assets/74e2d3f3-7bd7-4215-a05f-c709e68e458f" />
+
+<br><br> 
 
