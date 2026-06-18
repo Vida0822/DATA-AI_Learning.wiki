@@ -79,18 +79,23 @@ SpaceX 2026 기업공개(IPO) 종합 리포트
 <br>
 
 ### 임베딩 (Embedding) 
+
 검색을 위해 텍스트의 의미를 숫자 벡터로 바꾸는 것. 의미가 비슷하면 벡터도 가깝다. 
+
 <img width="653" height="370" alt="image" src="https://github.com/user-attachments/assets/85418377-1e4f-41f9-89b3-e1ddac27d6ea" />
 
-* 코사인 유사도 
+#### 코사인 유사도 
 두 벡터가 이루는 각도로 의미의 유사도를 잰다. 방향이 비슷할수록 1에 가깝다. 
 -> 크기가 아니라 방향을 보므로, 문장 길이에 덜 휘둘린다. 
-> 검색 = '질문 벡터와 코사인이 가장 높은 청크' 를 고르는 것 
-> ex. 같은 의미 - 코사인 = 0.9
->     무관      - 코사인 = 0.1 
+
+#### 검색 
+= '질문 벡터와 코사인이 가장 높은 청크' 를 고르는 것 
+* 같은 의미 -> 코사인 = 0.9
+>     무관  -> 코사인 = 0.1 
 
 
-=> 이 벡터를 만드는게 '임베딩 모델' 
+#### 임베딩 모델 
+이 벡터를 만드는 모델 
 
 ```python
 from langchain_openai import OpenAIEmbeddings
@@ -197,6 +202,45 @@ LLM이 질문을 N개로 변형
    ↓ 결과 합치고 중복 제거→ 더 풍부한 후
 ```
 
+```python
+q = '한국은행 기준금리 인하 영향'
+
+base_retriever = vectorstore.as_retriever(search_kwargs={'k': 3})
+```
+
+* 객체 정의 
+```python
+# LLM 으로 질문을 N 개로 변형해 각각 검색
+from langchain_classic.retrievers.multi_query import MultiQueryRetriever
+
+mq_retriever = MultiQueryRetriever.from_llm(
+    retriever=base_retriever,
+    llm=model,
+)
+print(type(mq_retriever).__name__)
+
+"""
+MultiQueryRetriever
+"""
+```
+
+* 호출 
+```python
+results_mq = mq_retriever.invoke(q)
+
+# 비교 — 기본 vs Multi-Query 의 *반환 청크 페이지* 차이
+base_pages = set(r.metadata.get('page') for r in results_base)
+mq_pages   = set(r.metadata.get('page') for r in results_mq)
+print(f'기본       페이지: {sorted(base_pages)}')
+print(f'Multi-Query 페이지: {sorted(mq_pages)}')
+print(f'  추가로 잡힌    : {sorted(mq_pages - base_pages)}')
+
+"""
+기본       페이지: [31, 36, 81]
+Multi-Query 페이지: [21, 31, 36, 77, 79, 81, 86]
+  추가로 잡힌    : [21, 77, 79, 86]
+"""
+```
 
 
 
