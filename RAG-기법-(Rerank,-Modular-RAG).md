@@ -3,7 +3,7 @@ LLM의 한계
 -> 필요한 지식을 프롬포트에 입력해서 넣어줘야 함 <br> 
 => RAG 등장 
 
-* RAG의 진화 
+> RAG의 진화 
 1. Native RAG : 검색->생성
 2. Advanced RAG : 품질 기법
 3. Modular: 재구성
