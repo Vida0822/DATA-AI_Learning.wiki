@@ -326,6 +326,7 @@ print(type(hybrid).__name__)
 후보를 정밀 점수로 다시 줄 세움 
 
 **아이디어**
+
 검색 결과 Top-K 가 늘 순위대로 정확한 건 아님. 살짝 비슷한 청크가 위에 올 때도 있음.
 → 일단 후보를 넉넉히 가져온 뒤 (예: 20 개), 별도 모델로 정밀 점수를 매겨 재정렬
 
@@ -367,7 +368,7 @@ print(f'Rerank 후 Top-3 page : {rerank_top3_pages}')
 
 <br><br> 
 
-## 'Modular RAG' 
+## Modular RAG 
 : 기술이 따로 있는게 아니라, 모듈 형식의 디자인 패턴을 의미 
 1) 3요소인 Retrieve(검색), Augment(증강), Generation(생성)을 
 2) 모듈 형태로 다 쪼개서
@@ -384,7 +385,7 @@ print(f'Rerank 후 Top-3 page : {rerank_top3_pages}')
 3) LangChain 
 
 ### 1) Naive RAG 
-retrieve → generate
+> retrieve → generate
 
 ```python
 from typing import TypedDict, List
@@ -426,7 +427,7 @@ Image(graph.get_graph().draw_mermaid_png())   # 구조 확인
 
 
 ### 2) Advanced RAG (리랭크) 
-retrieve(k=5) → rerank(top 3) → generate
+> retrieve(k=5) → rerank(top 3) → generate
 
 ```python
 # 크로스인코더 리랭커 다운로드 (다국어 — 한국어 지원). 처음 1회 모델을 받는다.
@@ -468,3 +469,193 @@ graph = builder.compile()
 Image(graph.get_graph().draw_mermaid_png())   # 구조 확인
 ```
 <img width="109" height="432" alt="image" src="https://github.com/user-attachments/assets/53775e7c-642c-420c-b74a-2b13d9b3685e" />
+
+<br><br> 
+
+
+### 3) Adaptive RAG (질의 라우팅) 
+입구에서 질문 유형을 먼저 판단: 문서 검색이 필요한 지식 질문이면 retrieve → generate, 일반 상식·잡담이면 검색 없이 direct로 바로 답한다. 들어오자마자 길이 갈리는 Conditional 패턴.
+
+> 라우터 → (vectorstore: retrieve → generate) | (direct: 바로 답)
+
+```python
+from pydantic import BaseModel
+from typing import Literal
+
+class AdaptState(TypedDict):
+    question: str
+    documents: List[Document]
+    generation: str
+
+retriever = vectorstore.as_retriever(search_kwargs={"k": 3})
+
+# 입구 라우터 — LLM이 질문 유형을 둘 중 하나로 분류 (분기 함수)
+# ★ 라우터는 '벡터스토어에 무엇이 들었는지'를 알아야 제대로 라우팅한다
+class Route(BaseModel):
+    datasource: Literal["vectorstore", "direct"]
+router = llm.with_structured_output(Route)
+
+def route_question(state: AdaptState):
+    r = router.invoke(
+        "벡터스토어에는 RAG·LangGraph 관련 문서가 들어 있다. "
+        "질문이 그 주제(RAG·CRAG·Modular RAG·LangGraph 등)에 관한 것이면 vectorstore, "
+        f"그 외 일반 상식·인사·잡담이면 direct로 분류: {state['question']}"
+    )
+    print("  (라우팅:", r.datasource, ")")
+    return r.datasource
+
+def retrieve(state: AdaptState):
+    return {"documents": retriever.invoke(state["question"])}
+
+def generate(state: AdaptState):
+    context = "\n\n".join(d.page_content for d in state["documents"])
+    return {"generation": llm.invoke(f"아래 컨텍스트만 근거로 답해.\n\n[컨텍스트]\n{context}\n\n[질문] {state['question']}").content}
+
+def direct(state: AdaptState):
+    return {"generation": llm.invoke(state["question"]).content}   # 검색 없이 바로 답
+
+# 그래프: START에서 라우터로 분기 (한쪽만 검색)
+builder = StateGraph(AdaptState)
+builder.add_node("retrieve", retrieve)
+builder.add_node("generate", generate)
+builder.add_node("direct", direct)
+builder.add_conditional_edges(START, route_question, {"vectorstore": "retrieve", "direct": "direct"})
+builder.add_edge("retrieve", "generate")
+builder.add_edge("generate", END)
+builder.add_edge("direct", END)
+graph = builder.compile()
+
+Image(graph.get_graph().draw_mermaid_png())   # 구조 확인
+```
+<img width="228" height="357" alt="image" src="https://github.com/user-attachments/assets/801ef3a2-14bc-4964-9b32-8e69dec4adf7" />
+
+<br><br> 
+
+
+### 4) CRAG (Corrective RAG) 
+검색한 문서를 평가해서, 관련 없으면 질의를 재작성해 다시 검색한다(교정 루프). 평가·재작성·생성을 노드로 두고, 조건부 엣지로 경로를 바꾸는 Conditional + Loop 패턴.
+
+> retrieve → grade → (관련↓ ⟳ transform_query → retrieve) → generate
+
+* 모듈 정의 
+```python
+from pydantic import BaseModel, Field
+from typing import Literal
+
+# 이 데모에서 쓸 retriever — 위 vectorstore에서 직접 정의 (멀리 있는 변수 재활용 X)
+retriever = vectorstore.as_retriever(search_kwargs={"k": 3})
+
+# ── 모듈 1 · retrieve(검색 노드) ──────────────────────────────
+# 역할: 현재 질의로 벡터스토어에서 관련 문서를 가져온다.
+def retrieve(state: RAGState):
+    docs = retriever.invoke(state["question"])   # 질의 → 유사도 상위 k개 Document
+    return {"documents": docs}                    # State.documents 를 검색 결과로 갱신
+
+# ── 모듈 2 · grade_documents(관련성 평가/필터 노드) ───────────
+# 역할: 검색된 문서가 '정말' 질문에 관련 있는지 LLM이 yes/no로 채점해 무관 문서를 버린다.
+#       (Naive RAG에는 없는 품질 게이트 — 헛문서로 생성되는 걸 막음)
+class Grade(BaseModel):
+    relevant: Literal["yes", "no"] = Field(description="문서가 질문에 관련 있으면 yes")
+
+grader = llm.with_structured_output(Grade)        # 출력을 yes/no로 강제한 LLM
+
+def grade_documents(state: RAGState):
+    kept = []                                      # 관련 있다고 판정된 문서만 모음
+    for d in state["documents"]:
+        verdict = grader.invoke(
+            f"질문: {state['question']}\n문서: {d.page_content}\n이 문서가 질문에 관련 있나?"
+        )
+        print(f"  [평가] {d.page_content[:24]}... -> {verdict.relevant}")
+        if verdict.relevant == "yes":
+            kept.append(d)
+    return {"documents": kept}                     # 걸러낸 문서로 State 갱신
+
+# ── 모듈 3 · transform_query(질의 재작성 노드) ────────────────
+# 역할: 관련 문서가 0개일 때, 검색이 더 잘 되도록 질문을 다시 써서 재검색을 노린다.
+def transform_query(state: RAGState):
+    better = llm.invoke(
+        f"검색이 더 잘 되도록 다음 질문을 다시 써줘. 질문만 출력:\n{state['question']}"
+    ).content
+    print(f"  [재작성] {state['question']} -> {better}")
+    return {"question": better, "tries": state["tries"] + 1}
+
+# ── 모듈 4 · generate(생성 노드) ──────────────────────────────
+# 역할: 최종적으로 남은 문서(context)만 근거로 답을 만든다.
+def generate(state: RAGState):
+    context = "\n\n".join(d.page_content for d in state["documents"]) or "(관련 문서 없음)"
+    ans = llm.invoke(
+        f"아래 컨텍스트만 근거로 답해. 근거 없으면 모른다고 해.\n\n[컨텍스트]\n{context}\n\n[질문] {state['question']}"
+    ).content
+    return {"generation": ans}
+
+```
+
+<br>
+
+* 그래프 조립 : 모듈간 동적 라우팅 + 교정 루프 
+```python
+from langgraph.graph import StateGraph, START, END
+from IPython.display import Image
+
+# ── 라우터(분기 함수) · decide ────────────────────────────────
+# grade_documents 다음에 '어느 노드로 갈지'를 결정한다.
+#   · 관련 문서가 하나라도 남았으면 → "generate" (바로 답 생성)
+#   · 없으면 → "transform_query" (질의 재작성 후 재검색)
+#   · 단, tries 가 2 이상이면 → "generate" (재시도 포기, 가진 것으로 답/모른다)
+# 분기 함수는 '다음 노드 이름(문자열)'을 반환하는 게 규칙.
+def decide(state: RAGState):
+    if state["documents"]:
+        return "generate"
+    if state["tries"] >= 2:
+        return "generate"
+    return "transform_query"
+
+# 그래프 = State 위에 노드(모듈)들을 엣지로 연결한 것
+builder = StateGraph(RAGState)
+builder.add_node("retrieve", retrieve)             # add_node("이름", 함수) — 노드 등록
+builder.add_node("grade_documents", grade_documents)
+builder.add_node("transform_query", transform_query)
+builder.add_node("generate", generate)
+
+builder.add_edge(START, "retrieve")                # 시작 → 검색
+builder.add_edge("retrieve", "grade_documents")    # 검색 → 평가
+builder.add_conditional_edges(                     # 평가 → decide 결과에 따라 분기
+    "grade_documents", decide,
+    {"generate": "generate", "transform_query": "transform_query"},  # 반환값 → 실제 노드
+)
+builder.add_edge("transform_query", "retrieve")    # 재작성 → 다시 검색 (교정 루프 형성)
+builder.add_edge("generate", END)                  # 생성 → 끝
+
+graph = builder.compile()                          # 정의를 실행 가능한 그래프로 변환
+
+# 코드가 곧 구조 — 모듈러 RAG 흐름을 그림으로 확인
+Image(graph.get_graph().draw_mermaid_png())
+```
+
+<img width="328" height="432" alt="image" src="https://github.com/user-attachments/assets/704a85fe-171c-482a-914c-5602f5a2ec9f" />
+
+
+
+<br><br>
+
+### 5) RAG as Tool 
+
+<br><br> 
+
+### 6) Agentic RAG 
+
+<br><br> 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
