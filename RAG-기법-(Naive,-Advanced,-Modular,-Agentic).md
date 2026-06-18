@@ -378,7 +378,93 @@ print(f'Rerank 후 Top-3 page : {rerank_top3_pages}')
 => 이 전체 형태 자체를 '모듈러 하다~'
 <img width="519" height="599" alt="image" src="https://github.com/user-attachments/assets/74e2d3f3-7bd7-4215-a05f-c709e68e458f" />
 
+* 필요 기술 
+1) RAG 
+2) LangGraph
+3) LangChain 
 
+### 1) Naive RAG 
+retrieve → generate
+
+```python
+from typing import TypedDict, List
+from langchain_core.documents import Document
+from langgraph.graph import StateGraph, START, END
+from IPython.display import Image
+
+# State — 이 구현체가 공유할 데이터
+class NaiveState(TypedDict):
+    question: str
+    documents: List[Document]
+    generation: str
+
+retriever = vectorstore.as_retriever(search_kwargs={"k": 3})
+
+# 노드 2개: 검색 → 생성
+def retrieve(state: NaiveState):
+    return {"documents": retriever.invoke(state["question"])} # retriever.invoke() -> return chunk = 객체 'Document'
+
+def generate(state: NaiveState):
+    context = "\n\n".join(d.page_content for d in state["documents"])
+    ans = llm.invoke(f"아래 컨텍스트만 근거로 답해.\n\n[컨텍스트]\n{context}\n\n[질문] {state['question']}").content
+    return {"generation": ans}
+
+# 그래프: 한 방향 (Linear)
+builder = StateGraph(NaiveState)
+builder.add_node("retrieve", retrieve)
+builder.add_node("generate", generate)
+builder.add_edge(START, "retrieve")
+builder.add_edge("retrieve", "generate")
+builder.add_edge("generate", END)
+graph = builder.compile()
+
+Image(graph.get_graph().draw_mermaid_png())   # 구조 확인
+```
+<img width="109" height="333" alt="image" src="https://github.com/user-attachments/assets/f7d0d796-a96d-4298-877a-f6317c136ad6" />
 
 <br><br> 
 
+
+### 2) Advanced RAG (리랭크) 
+retrieve(k=5) → rerank(top 3) → generate
+
+```python
+# 크로스인코더 리랭커 다운로드 (다국어 — 한국어 지원). 처음 1회 모델을 받는다.
+from langchain_community.cross_encoders import HuggingFaceCrossEncoder
+reranker = HuggingFaceCrossEncoder(model_name="BAAI/bge-reranker-v2-m3")
+
+class AdvState(TypedDict):
+    question: str
+    documents: List[Document]
+    generation: str
+
+retriever = vectorstore.as_retriever(search_kwargs={"k": 5})   # 일부러 많이 뽑고
+
+def retrieve(state: AdvState):
+    return {"documents": retriever.invoke(state["question"])}
+
+def rerank(state: AdvState):
+    q, docs = state["question"], state["documents"]
+    scores = reranker.score([(q, d.page_content) for d in docs])   # 질문-문서 쌍 점수
+    ranked = [d for d, s in sorted(zip(docs, scores), key=lambda x: x[1], reverse=True)]
+    print("  [리랭크 상위3]", [d.page_content[:18] for d in ranked[:3]])
+    return {"documents": ranked[:3]}                                # 상위 3개만 남김
+
+def generate(state: AdvState):
+    context = "\n\n".join(d.page_content for d in state["documents"])
+    return {"generation": llm.invoke(f"아래 컨텍스트만 근거로 답해.\n\n[컨텍스트]\n{context}\n\n[질문] {state['question']}").content}
+
+# 그래프: retrieve → rerank → generate
+builder = StateGraph(AdvState)
+builder.add_node("retrieve", retrieve)
+builder.add_node("rerank", rerank)
+builder.add_node("generate", generate)
+builder.add_edge(START, "retrieve")
+builder.add_edge("retrieve", "rerank")
+builder.add_edge("rerank", "generate")
+builder.add_edge("generate", END)
+graph = builder.compile()
+
+Image(graph.get_graph().draw_mermaid_png())   # 구조 확인
+```
+<img width="109" height="432" alt="image" src="https://github.com/user-attachments/assets/53775e7c-642c-420c-b74a-2b13d9b3685e" />
