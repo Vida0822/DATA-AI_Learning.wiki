@@ -1,4 +1,3 @@
-
 LLM의 한계 
 : 사내 문서를 알지 못함 <br>
 -> 필요한 지식을 프롬포트에 입력해서 넣어줘야 함 <br> 
@@ -6,9 +5,173 @@ LLM의 한계
 
 * RAG의 진화 
 1. Native RAG : 검색->생성
-2. Advanced : 품질 기법
+2. Advanced RAG : 품질 기법
 3. Modular: 재구성
 4. Agentic: 스스로 판단 
+
+<br><br>
+
+## RAG PipeLine (Native RAG) 
+> RAG : Retrieve(검색), Augment(증강), Generation(생성) 
+
+<img width="560" height="547" alt="image" src="https://github.com/user-attachments/assets/2819b795-0e1d-4794-836b-faca489d4126" />
+
+#### Indexing 
+= Data Loading -> Chunking -> Embedding -> Storing 
+#### Retrieval & Generation 
+= Query -> Embedding -> Retrieval -> Top-K Chunks -> LLM -> Response
+
+
+### 로딩 (Loading) 
+문서를 읽어 LangChain의 Document(내용 page_content + 출처 metadata)로 만든다. 
+
+```python
+from langchain_core.documents import Document
+
+# 문서를 읽어 Document로 만든다 (page_content = 내용, metadata = 출처 등)
+text = open("spacex_ipo_2026_report.txt", encoding="utf-8").read()
+docs = [Document(page_content=text, metadata={"source": "spacex_ipo_2026_report.txt"})]
+
+print(f"문서 {len(docs)}개, 길이 {len(docs[0].page_content)}자")
+print("metadata:", docs[0].metadata)
+
+"""
+문서 1개, 길이 1871자
+metadata: {'source': 'spacex_ipo_2026_report.txt'}
+"""
+```
+
+<br> 
+
+### 청킹 (Chunking)
+> 긴 문서를 그대로 임베딩하면 의미가 뭉뚱그려지고 검색 단위도 너무 커짐. 
+> => 의미 단위의 적당한 크기로 청크를 나눠야함 
+
+* chunk_size: 한 청크의 길이 -> 청크가 너무 크면 무관한 내용까지 딸려오고, 너무 작으면 맥락이 끊긴다
+* chunk_overlap : 이웃 청크와 겹치는 부분 -> 경계에서 맥락이 잘리지 않게 한다 
+
+```python
+from langchain_text_splitters import RecursiveCharacterTextSplitter
+
+splitter = RecursiveCharacterTextSplitter(chunk_size=300, chunk_overlap=50)
+chunks = splitter.split_documents(docs)
+
+print(f"청크 {len(chunks)}개")
+print("--- 첫 청크 ---")
+print(chunks[0].page_content)
+
+"""
+청크 9개
+--- 첫 청크 ---
+SpaceX 2026 기업공개(IPO) 종합 리포트
+
+작성 목적: 본 문서는 RAG 실습용 자료로, 2026년 6월 공개 보도를 바탕으로 정리한 SpaceX 상장 리포트다.
+
+1. 개요
+스페이스엑스(SpaceX)는 2026년 6월 12일 나스닥(Nasdaq)에 정식 상장했다. 종목 티커는 SPCX이다. 공모가는 2026년 6월 11일에 확정됐으며, 이 상장은 역사상 최대 규모의 기업공개로 기록됐다. 일론 머스크가 이끄는 이 우주 기업은 상장을 통해 약 750억 달러를 조달했다.
+"""
+```
+=> 이 단계에선 각 Chunk가 Text임 
+
+<br>
+
+### 임베딩 (Embedding) 
+검색을 위해 텍스트의 의미를 숫자 벡터로 바꾸는 것. 의미가 비슷하면 벡터도 가깝다. 
+<img width="653" height="370" alt="image" src="https://github.com/user-attachments/assets/85418377-1e4f-41f9-89b3-e1ddac27d6ea" />
+
+* 코사인 유사도 
+두 벡터가 이루는 각도로 의미의 유사도를 잰다. 방향이 비슷할수록 1에 가깝다. 
+-> 크기가 아니라 방향을 보므로, 문장 길이에 덜 휘둘린다. 
+> 검색 = '질문 벡터와 코사인이 가장 높은 청크' 를 고르는 것 
+> ex. 같은 의미 - 코사인 = 0.9
+>     무관      - 코사인 = 0.1 
+
+
+=> 이 벡터를 만드는게 '임베딩 모델' 
+
+```python
+from langchain_openai import OpenAIEmbeddings
+import numpy as np
+
+def cosine(a, b):
+    a, b = np.array(a), np.array(b)
+    return a @ b / (np.linalg.norm(a) * np.linalg.norm(b))
+
+embeddings = OpenAIEmbeddings(model="text-embedding-3-small")
+
+v_q = embeddings.embed_query("SpaceX 공모가가 얼마야?")
+v_related = embeddings.embed_query("SpaceX는 주당 135달러에 상장했다.")
+v_unrelated = embeddings.embed_query("오늘 점심은 김치찌개를 먹었다.")
+
+print("벡터 차원:", len(v_q))
+print("관련 문장 유사도:", round(cosine(v_q, v_related), 3))
+print("무관 문장 유사도:", round(cosine(v_q, v_unrelated), 3))
+
+"""
+벡터 차원: 1536
+관련 문장 유사도: 0.582
+무관 문장 유사도: 0.04
+"""
+```
+
+<br>
+
+### Vector DB
+임베딩된 청크를 벡터DB에 저장한다. 
+<img width="674" height="276" alt="image" src="https://github.com/user-attachments/assets/50b413ee-ba16-4e39-acf1-831daba2853c" />
+
+```python
+from langchain_community.vectorstores import FAISS
+
+# 청크들을 임베딩해 FAISS 인덱스로 만든다 (지식베이스 구축)
+vectorstore = FAISS.from_documents(chunks, embeddings)
+print("벡터DB에 저장된 청크 수:", vectorstore.index.ntotal)
+```
+```python
+# 인덱스를 디스크에 저장하고 다시 불러오기 (매번 재구축하지 않아도 됨)
+vectorstore.save_local("faiss_spacex")
+loaded = FAISS.load_local("faiss_spacex", embeddings,
+                          allow_dangerous_deserialization=True)  # 직접 만든 인덱스라 허용
+print("불러온 청크 수:", loaded.index.ntotal)
+```
+
+<br> 
+
+### 검색기 (Retriever) 
+질문을 임베딩해, 벡터 DB에서 가장 가까운 top-k 청크를 돌려준다. 
+* k = 가져올 청크 수, 너무 적으면 누락&너무 많으면 노이즈 
+* 점수(score)나 메타데이터로 결과를 더 거를 수 있다
+
+> (중요!) Vector DB가 검색기 역할도 한다. 
+
+```python
+from langchain_core.prompts import ChatPromptTemplate
+from langchain_core.output_parsers import StrOutputParser
+from langchain_core.runnables import RunnablePassthrough
+
+retriever = vectorstore.as_retriever(search_kwargs={"k": 3})
+
+def format_docs(docs):
+    return "\n\n".join(d.page_content for d in docs)
+
+prompt = ChatPromptTemplate.from_messages([
+    ("system", "너는 문서 기반 비서다. 아래 문서 내용만 근거로 답하고, 문서에 없으면 '문서에 없습니다'라고 말해라.\n\n[문서]\n{context}"),
+    ("human", "{question}"),
+])
+
+# 검색 → 근거 주입 → 생성 (LCEL 한 줄기)
+rag_chain = (
+    {"context": retriever | format_docs, "question": RunnablePassthrough()}
+    | prompt | model | StrOutputParser()
+)
+print("RAG 체인 준비 완료")
+```
+```python
+# 아까 RAG 없이 못 맞힌 '같은 질문' — 이번엔 RAG로
+print(rag_chain.invoke("SpaceX 2026 상장의 공모가(주당 가격)와 첫날 종가, 티커를 알려줘."))
+```
+
+
 
 
 > 'Modular RAG' 
@@ -27,56 +190,4 @@ LLM의 한계
 3. LangChain (Langgraph 는 파이프라인, 흐름을 구현해주는 거고, 각각의 기능은 결국 LangChain으로 구현해야함)
 
 <img width="519" height="599" alt="image" src="https://github.com/user-attachments/assets/74e2d3f3-7bd7-4215-a05f-c709e68e458f" />
-
-<br><br>
-
-## RAG PipeLine
-> RAG : Retrieve(검색), Augment(증강), Generation(생성) 
-
-<img width="560" height="547" alt="image" src="https://github.com/user-attachments/assets/2819b795-0e1d-4794-836b-faca489d4126" />
-
-#### Indexing 
-= Data Loading -> Chunking -> Embedding -> Storing 
-#### Retrieval & Generation 
-= Query -> Embedding -> Retrieval -> Top-K Chunks -> LLM -> Response
-
-
-### 청킹 (Chunking)
-> 긴 문서를 그대로 임베딩하면 의미가 뭉뚱그려지고 검색 단위도 너무 커짐. 
-> => 의미 단위의 적당한 크기로 청크를 나눠야함 
-
-* chunk_size: 한 청크의 길이 -> 청크가 너무 크면 무관한 내용까지 딸려오고, 너무 작으면 맥락이 끊긴다
-* overlap : 이웃 청크와 겹치는 부분 -> 경계에서 맥락이 잘리지 않게 한다 
-
-
-### 임베딩 (Embedding) 
-검색을 위해 텍스트의 의미를 숫자 벡터로 바꾸는 것. 의미가 비슷하면 벡터도 가깝다. 
-<img width="653" height="370" alt="image" src="https://github.com/user-attachments/assets/85418377-1e4f-41f9-89b3-e1ddac27d6ea" />
-
-* 코사인 유사도 
-두 벡터가 이루는 각도로 의미의 유사도를 잰다. 방향이 비슷할수록 1에 가깝다. 
--> 크기가 아니라 방향을 보므로, 문장 길이에 덜 휘둘린다. 
-> 검색 = '질문 벡터와 코사인이 가장 높은 청크' 를 고르는 것 
-> ex. 같은 의미 - 코사인 = 0.9
->     무관      - 코사인 = 0.1 
-
-
-=> 이 벡터를 만드는게 '임베딩 모델' 
-
-
-
-### Vector DB
-임베딩된 청크를 벡터DB에 저장한다. 
-<img width="674" height="276" alt="image" src="https://github.com/user-attachments/assets/50b413ee-ba16-4e39-acf1-831daba2853c" />
-
-
-### 검색기 (Retriever) 
-질문을 임베딩해, 벡터 DB에서 가장 가까운 top-k 청크를 돌려준다. 
-* k = 가져올 청크 수, 너무 적으면 누락&너무 많으면 노이즈 
-* 점수(score)나 메타데이터로 결과를 더 거를 수 있다
-
-> (중요!) Vector DB가 검색기 역할도 한다. 
-
-
-
 
