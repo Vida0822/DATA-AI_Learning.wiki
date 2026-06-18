@@ -300,11 +300,33 @@ Vec 만 : [60, 63, 91]
 
 
 ### Hybrid Search
+* 의미 검색 (Vector) — 표현 변형에 강함
+* 키워드 검색 (BM25) — 정확 키워드에 강함
+
+=> 둘의 결과를 weighted 결합 → 두 약점 보완
+
 
 > EnsembleRetriever
+```python
+# Vector retriever (의미) + BM25 (키워드) 를 가중치로 결합
+from langchain_classic.retrievers import EnsembleRetriever
+
+vector_r = vectorstore.as_retriever(search_kwargs={'k': 5})
+bm25_r = BM25Retriever.from_documents(chunks); bm25_r.k = 5
+
+hybrid = EnsembleRetriever(
+    retrievers=[vector_r, bm25_r],
+    weights=[0.7, 0.3],   # 의미 0.7, 키워드 0.3 - 데이터·도메인에 따라 조정 (보통 의미 0.5~0.7).
+)
+print(type(hybrid).__name__)
+```
+
+### 
 
 
-> 'Modular RAG' 
+<br><br> 
+
+## 'Modular RAG' 
 : 기술이 따로 있는게 아니라, 모듈 형식의 디자인 패턴을 의미 
 1) 3요소인 Retrieve(검색), Augment(증강), Generation(생성)을 
 2) 모듈 형태로 다 쪼개서
