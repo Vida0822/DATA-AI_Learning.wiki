@@ -4,14 +4,14 @@ LLM의 한계
 => RAG 등장 
 
 > RAG의 진화 
-1. Native RAG : 검색->생성
+1. Naive RAG : 검색->생성
 2. Advanced RAG : 품질 기법
 3. Modular: 재구성
 4. Agentic: 스스로 판단 
 
 <br><br>
 
-## RAG PipeLine (Native RAG) 
+## RAG PipeLine (Naive RAG) 
 
 RAG = Retrieve(검색), Augment(증강), Generation(생성) 
 
@@ -298,6 +298,7 @@ Vec 만 : [60, 63, 91]
 * 오프라인 인덱스 : 청크 리스트만 있으면 바로 사용 가능 
 
 
+<br><br> 
 
 ### Hybrid Search
 * 의미 검색 (Vector) — 표현 변형에 강함
@@ -321,12 +322,49 @@ hybrid = EnsembleRetriever(
 print(type(hybrid).__name__)
 ```
 
+<br><br> 
+
 ### Re-ranking 
 후보를 정밀 점수로 다시 줄 세움 
 
 **아이디어**
 검색 결과 Top-K 가 늘 순위대로 정확한 건 아님. 살짝 비슷한 청크가 위에 올 때도 있음.
 → 일단 후보를 넉넉히 가져온 뒤 (예: 20 개), 별도 모델로 정밀 점수를 매겨 재정렬
+
+> Cross-Encoder Reranker
+
+```python
+# 크로스인코더 리랭커 다운로드 (다국어 — 한국어 지원). 처음 1회 모델을 받는다.
+from langchain_community.cross_encoders import HuggingFaceCrossEncoder
+
+reranker = HuggingFaceCrossEncoder(model_name="BAAI/bge-reranker-v2-m3")
+print('리랭커 준비')
+
+# 1) Hybrid 로 후보 *넉넉히* 가져옴 — 예: 10 개
+vector_r10 = vectorstore.as_retriever(search_kwargs={'k': 10})
+bm25_r10 = BM25Retriever.from_documents(chunks); bm25_r10.k = 10
+hybrid10 = EnsembleRetriever(retrievers=[vector_r10, bm25_r10], weights=[0.7, 0.3])
+
+q = '한국은행 기준금리 인하 영향'
+candidates = hybrid10.invoke(q)
+print(f'1차 후보: {len(candidates)} 개')
+for i, r in enumerate(candidates[:5], 1):
+    print(f'  Top {i}: page {r.metadata.get("page")}, {r.page_content[:60]}...')
+
+# 2) Cross-Encoder Rerank — (질문, 후보문) 쌍마다 점수 매겨 재정렬
+scores = reranker.score([(q, c.page_content) for c in candidates])          # 각 쌍의 관련도 점수
+ranked = sorted(zip(candidates, scores), key=lambda x: x[1], reverse=True)   # 점수 내림차순 정렬
+
+print('Rerank Top-3:')
+for d, s in ranked[:3]:
+    print(f'  score {s:.4f} page {d.metadata.get("page")}: {d.page_content[:80]}...')
+
+# 비교 — 1차 (Hybrid) vs Rerank 후 Top-3 페이지
+hybrid_top3_pages = [c.metadata.get('page') for c in candidates[:3]]
+rerank_top3_pages = [d.metadata.get('page') for d, s in ranked[:3]]
+print(f'Hybrid 만 Top-3 page : {hybrid_top3_pages}')
+print(f'Rerank 후 Top-3 page : {rerank_top3_pages}')
+```
 
 
 <br><br> 
@@ -340,13 +378,9 @@ print(type(hybrid).__name__)
 5) 필요 시 분기, 반복, 라우팅, 융합, 메모리, 재정렬 모듈도 추가 
 
 => 이 전체 형태 자체를 '모듈러 하다~'
-
-* 필요 기술 
-1. RAG
-2. LangGraph 
-3. LangChain (Langgraph 는 파이프라인, 흐름을 구현해주는 거고, 각각의 기능은 결국 LangChain으로 구현해야함)
-
 <img width="519" height="599" alt="image" src="https://github.com/user-attachments/assets/74e2d3f3-7bd7-4215-a05f-c709e68e458f" />
+
+
 
 <br><br> 
 
